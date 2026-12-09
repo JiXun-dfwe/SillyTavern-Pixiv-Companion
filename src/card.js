@@ -7,6 +7,7 @@ import {
     fetchIllustDetail,
     fetchIllustPages,
     fetchPoolForTags,
+    filterItemsWithMinLikes,
     togglePixivBookmark,
 } from './api.js';
 import { openLightbox } from './lightbox.js';
@@ -122,7 +123,7 @@ export function renderCardIllust(card, word, illust) {
     const mesId = Number(card.dataset.mesid);
     const hist = messageHistoryMap.get(mesId);
     const canGoPrev = Boolean(hist && hist.index > 0);
-    const rawImgUrl = illust.urls?.regular || illust.urls?.small || illust.urls?.thumb || '';
+    const rawImgUrl = illust.urls?.small || illust.urls?.regular || illust.urls?.thumb || '';
     const imgSrc = proxyImg(rawImgUrl);
     const blurClass = s.blurMask ? 'is-blurred' : '';
     const pageCount = Number(illust.pageCount || 1);
@@ -328,10 +329,18 @@ function bindCardActions(card, illust) {
             if (!Array.isArray(pages) || !pages.length || !imgEl.isConnected) return;
             pagesData = pages;
             const target = pages[currentPage] || pages[0];
-            const targetUrl = target?.regular || target?.small;
+            const targetUrl = target?.small || target?.regular;
             if (targetUrl) {
                 imgEl.addEventListener('load', () => fitImageToPixels(imgEl), { once: true });
                 imgEl.src = proxyImg(targetUrl);
+            }
+            if (pages.length > 1) {
+                const nextP = pages[(currentPage + 1) % pages.length];
+                const nextUrl = nextP?.small || nextP?.regular;
+                if (nextUrl) {
+                    const pre = new Image();
+                    pre.src = proxyImg(nextUrl);
+                }
             }
         }).catch(() => {});
     }
@@ -342,10 +351,18 @@ function bindCardActions(card, illust) {
         const pageNumEl = card.querySelector('.pixiv-page-num');
         const applyPageToCard = (targetPage, totalPagesCount) => {
             currentPage = targetPage;
-            const nextUrl = pagesData?.[currentPage]?.regular || pagesData?.[currentPage]?.small;
+            const nextUrl = pagesData?.[currentPage]?.small || pagesData?.[currentPage]?.regular;
             if (nextUrl && imgEl) {
                 imgEl.addEventListener('load', () => fitImageToPixels(imgEl), { once: true });
                 imgEl.src = proxyImg(nextUrl);
+            }
+            if (pagesData && pagesData.length > 1) {
+                const prePage = pagesData[(currentPage + 1) % pagesData.length];
+                const preUrl = prePage?.small || prePage?.regular;
+                if (preUrl) {
+                    const pre = new Image();
+                    pre.src = proxyImg(preUrl);
+                }
             }
             if (pageNumEl && totalPagesCount > 0) {
                 pageNumEl.textContent = `${currentPage + 1} / ${totalPagesCount}`;
@@ -649,21 +666,26 @@ export async function loadIllustForMessage(messageId, forceNext = false, customW
         let detail = null;
         let chosenIdx = -1;
         if (minLikes > 0) {
-            const maxChecks = Math.min(orderedIndices.length, 12);
-            for (let i = 0; i < maxChecks; i++) {
+            const candidateIndices = [];
+            for (let i = 0; i < orderedIndices.length && candidateIndices.length < 12; i++) {
                 const idx = orderedIndices[i];
                 const cand = pool.items[idx];
                 if (typeof cand.likeCount === 'number' && cand.likeCount <= minLikes) {
                     continue;
                 }
-                const candDetail = await fetchIllustDetail(cand.id, cand.thumb);
-                if (typeof candDetail.likeCount === 'number') {
-                    cand.likeCount = candDetail.likeCount;
-                }
-                if (Number(candDetail.likeCount || 0) > minLikes) {
-                    detail = candDetail;
-                    chosenIdx = idx;
-                    break;
+                candidateIndices.push(idx);
+            }
+            const candidates = candidateIndices.map((idx) => pool.items[idx]);
+            if (candidates.length > 0) {
+                await filterItemsWithMinLikes(candidates);
+                for (let i = 0; i < candidateIndices.length; i++) {
+                    const idx = candidateIndices[i];
+                    const cand = pool.items[idx];
+                    if (typeof cand.likeCount === 'number' && cand.likeCount > minLikes) {
+                        chosenIdx = idx;
+                        detail = await fetchIllustDetail(cand.id, cand.thumb);
+                        break;
+                    }
                 }
             }
             if (!detail) {
@@ -686,6 +708,13 @@ export async function loadIllustForMessage(messageId, forceNext = false, customW
         messageIllustMap.set(messageId, { word, illust: detail });
         persistIllustToMessage(ctx, messageId, word, detail, activeCustomWord);
         renderCardIllust(card, word, detail);
+
+        const nextCandidateIdx = orderedIndices.find((idx) => idx !== chosenIdx);
+        const nextCand = nextCandidateIdx !== undefined ? pool.items[nextCandidateIdx] : null;
+        if (nextCand?.thumb) {
+            const pre = new Image();
+            pre.src = proxyImg(nextCand.thumb);
+        }
     } catch (err) {
         if (forceNext && prevIllust) {
             renderCardIllust(card, word, prevIllust);

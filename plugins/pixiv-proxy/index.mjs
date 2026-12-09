@@ -32,6 +32,46 @@ const artistHasIllustCache = new Map(); // userId -> boolean (true: 有插画/�
 const SEARCH_TTL_MS = 10 * 60 * 1000;
 const ILLUST_TTL_MS = 30 * 60 * 1000;
 const RANKING_TTL_MS = 15 * 60 * 1000;
+const imgCache = new Map();
+let imgCacheBytes = 0;
+const IMG_CACHE_TTL_MS = 30 * 60 * 1000;
+const IMG_CACHE_MAX_BYTES = 48 * 1024 * 1024;
+const IMG_CACHE_MAX_ITEM_BYTES = 2 * 1024 * 1024;
+
+function getImgCache(key) {
+    const entry = imgCache.get(key);
+    if (!entry) return null;
+    if (Date.now() >= entry.expiresAt) {
+        imgCache.delete(key);
+        imgCacheBytes = Math.max(0, imgCacheBytes - entry.buffer.length);
+        return null;
+    }
+    // LRU: move to most-recently-used position
+    imgCache.delete(key);
+    imgCache.set(key, entry);
+    return entry;
+}
+
+function setImgCache(key, buffer, contentType) {
+    if (!buffer || buffer.length === 0 || buffer.length > IMG_CACHE_MAX_ITEM_BYTES) return;
+    const prev = imgCache.get(key);
+    if (prev) {
+        imgCache.delete(key);
+        imgCacheBytes = Math.max(0, imgCacheBytes - prev.buffer.length);
+    }
+    imgCache.set(key, {
+        buffer,
+        contentType,
+        expiresAt: Date.now() + IMG_CACHE_TTL_MS,
+    });
+    imgCacheBytes += buffer.length;
+    while (imgCacheBytes > IMG_CACHE_MAX_BYTES && imgCache.size > 0) {
+        const oldestKey = imgCache.keys().next().value;
+        const oldest = imgCache.get(oldestKey);
+        imgCache.delete(oldestKey);
+        if (oldest) imgCacheBytes = Math.max(0, imgCacheBytes - oldest.buffer.length);
+    }
+}
 
 function sanitizePhpSessId(raw) {
     let val = String(raw || '').trim();
@@ -93,8 +133,11 @@ function buildPixivHeaders(accept = 'application/json, text/plain, */*') {
     return headers;
 }
 
-async function pixivFetchJson(url) {
-    const resp = await fetch(url, { headers: buildPixivHeaders() });
+async function pixivFetchJson(url, timeoutMs = 12000) {
+    const resp = await fetch(url, {
+        headers: buildPixivHeaders(),
+        signal: AbortSignal.timeout(timeoutMs),
+    });
     const text = await resp.text();
     let json;
     try {
@@ -807,29 +850,50 @@ export async function init(router) {
                 return { items, cached: false };
             };
 
-            // 开启精品优先且未显式带 users入り 时，先尝试高赞词再降级普通搜索
-            if (qualityBoost && !/users入り/i.test(word)) {
-                const boosted = await runSearch(`${word} ${qualityTag}`);
-                if (boosted.items.length >= 3) {
-                    return res.json({ ok: true, boosted: true, cached: boosted.cached, usedWord: `${word} ${qualityTag}`, items: boosted.items });
-                }
-            }
-
-            let result = await runSearch(word);
+            // 开启精品优先且未显式带 users入り 时，并发请求高赞词与原词，避免串行降级翻倍耗时
+            let result = null;
             let usedWord = word;
+            if (qualityBoost && !/users入り/i.test(word)) {
+                const boostedWord = `${word} ${qualityTag}`;
+                const [boostedSettled, rawSettled] = await Promise.allSettled([
+                    runSearch(boostedWord),
+                    runSearch(word),
+                ]);
+                if (boostedSettled.status === 'fulfilled' && boostedSettled.value.items.length >= 3) {
+                    const boosted = boostedSettled.value;
+                    return res.json({ ok: true, boosted: true, cached: boosted.cached, usedWord: boostedWord, items: boosted.items });
+                }
+                if (rawSettled.status === 'fulfilled') {
+                    result = rawSettled.value;
+                } else if (boostedSettled.status === 'fulfilled') {
+                    result = boostedSettled.value;
+                    usedWord = boostedWord;
+                } else {
+                    throw rawSettled.reason || boostedSettled.reason;
+                }
+            } else {
+                result = await runSearch(word);
+            }
 
             // 多标签精准匹配不足时，自动逐步放宽词数避免返回 0 结果
             if (result.items.length < 2) {
                 const tokens = word.split(/\s+/).filter(Boolean);
                 if (tokens.length > 3) {
                     const relaxed3 = tokens.slice(0, 3).join(' ');
-                    const r3 = await runSearch(relaxed3);
-                    if (r3.items.length > result.items.length) {
-                        result = r3;
+                    const relaxed2 = tokens.slice(0, 2).join(' ');
+                    const [r3Settled, r2Settled] = await Promise.allSettled([
+                        runSearch(relaxed3),
+                        runSearch(relaxed2),
+                    ]);
+                    if (r3Settled.status === 'fulfilled' && r3Settled.value.items.length > result.items.length) {
+                        result = r3Settled.value;
                         usedWord = relaxed3;
                     }
-                }
-                if (result.items.length < 2 && tokens.length > 2) {
+                    if (result.items.length < 2 && r2Settled.status === 'fulfilled' && r2Settled.value.items.length > result.items.length) {
+                        result = r2Settled.value;
+                        usedWord = relaxed2;
+                    }
+                } else if (tokens.length > 2) {
                     const relaxed2 = tokens.slice(0, 2).join(' ');
                     const r2 = await runSearch(relaxed2);
                     if (r2.items.length > result.items.length) {
@@ -1588,11 +1652,26 @@ export async function init(router) {
                 return res.status(403).send('Forbidden image host');
             }
 
-            const upstream = await fetch(parsed.toString(), {
+            const targetUrl = parsed.toString();
+            const isDownload = req.query.download === '1';
+
+            if (!isDownload) {
+                const cachedImg = getImgCache(targetUrl);
+                if (cachedImg) {
+                    res.setHeader('Content-Type', cachedImg.contentType);
+                    res.setHeader('Content-Length', String(cachedImg.buffer.length));
+                    res.setHeader('Cache-Control', 'public, max-age=86400');
+                    res.setHeader('X-Pixiv-Proxy-Cache', 'HIT');
+                    return res.end(cachedImg.buffer);
+                }
+            }
+
+            const upstream = await fetch(targetUrl, {
                 headers: {
                     'User-Agent': USER_AGENT,
                     Referer: REFERER,
                 },
+                signal: AbortSignal.timeout(15000),
             });
 
             if (!upstream.ok) {
@@ -1605,7 +1684,7 @@ export async function init(router) {
             if (contentLength) res.setHeader('Content-Length', contentLength);
             res.setHeader('Cache-Control', 'public, max-age=86400');
 
-            if (req.query.download === '1') {
+            if (isDownload) {
                 const rawName = String(req.query.filename || '').trim()
                     || path.basename(parsed.pathname)
                     || 'pixiv_image.jpg';
@@ -1614,12 +1693,38 @@ export async function init(router) {
             }
 
             if (upstream.body) {
+                const declaredLen = contentLength ? Number(contentLength) : 0;
+                const shouldCache = !isDownload && (!declaredLen || declaredLen <= IMG_CACHE_MAX_ITEM_BYTES);
+                const chunks = shouldCache ? [] : null;
+                let bufferedLen = 0;
+                let overflowed = false;
+                let clientAborted = false;
+
                 const nodeStream = Readable.fromWeb(upstream.body);
+                if (shouldCache) {
+                    nodeStream.on('data', (chunk) => {
+                        if (overflowed || clientAborted) return;
+                        bufferedLen += chunk.length;
+                        if (bufferedLen > IMG_CACHE_MAX_ITEM_BYTES) {
+                            overflowed = true;
+                            chunks.length = 0;
+                        } else {
+                            chunks.push(chunk);
+                        }
+                    });
+                    nodeStream.on('end', () => {
+                        if (!clientAborted && !overflowed && chunks.length > 0) {
+                            setImgCache(targetUrl, Buffer.concat(chunks), contentType);
+                        }
+                    });
+                }
                 nodeStream.on('error', () => {
+                    clientAborted = true;
                     if (!res.headersSent) res.status(502).end();
                     else if (!res.writableEnded) res.end();
                 });
                 res.on('close', () => {
+                    if (!res.writableEnded) clientAborted = true;
                     if (!nodeStream.destroyed) nodeStream.destroy();
                 });
                 nodeStream.pipe(res);
