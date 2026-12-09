@@ -1,0 +1,73 @@
+import { eventSource, event_types } from '../../../../script.js';
+import { registerActionHandlers } from './src/actions.js';
+import { refreshAccountStatus, syncCookieToServer } from './src/api.js';
+import {
+    loadIllustForMessage,
+    registerCardHandlers,
+    restoreAllMessagesInChat,
+    stepMessageHistory,
+} from './src/card.js';
+import {
+    buildGalleryDrawer,
+    openArtistInDrawer,
+    openRecommendInDrawer,
+    registerDrawerHandlers,
+    searchTagInDrawer,
+    syncFollowTabWord,
+    toggleBlockArtist,
+} from './src/drawer.js';
+import { registerLightboxHandlers } from './src/lightbox.js';
+import {
+    buildSettingsUI,
+    renderBlockedUsersUI,
+    simulateAiMessage,
+} from './src/settings.js';
+import {
+    getCharacterPrefixTags,
+    messageHistoryMap,
+    messageIllustMap,
+    syncExtensionPrompt,
+} from './src/state.js';
+
+registerActionHandlers({
+    searchTagInDrawer,
+});
+
+registerLightboxHandlers({
+    loadIllustForMessage,
+    stepMessageHistory,
+    openArtistInDrawer,
+    openRecommendInDrawer,
+    toggleBlockArtist,
+});
+
+registerCardHandlers({
+    syncFollowTabWord,
+    simulateAiMessage,
+});
+
+registerDrawerHandlers({
+    renderBlockedUsersUI,
+});
+
+jQuery(async () => {
+    buildSettingsUI();
+    buildGalleryDrawer();
+    syncExtensionPrompt();
+    await syncCookieToServer();
+    await refreshAccountStatus(false);
+
+    setTimeout(() => restoreAllMessagesInChat(), 150);
+
+    eventSource.on(event_types.CHARACTER_MESSAGE_RENDERED, (messageId) => {
+        loadIllustForMessage(messageId, false);
+    });
+
+    eventSource.on(event_types.CHAT_CHANGED, () => {
+        messageIllustMap.clear();
+        messageHistoryMap.clear();
+        const charInput = document.getElementById('pixiv-setting-char-tags');
+        if (charInput) charInput.value = getCharacterPrefixTags();
+        setTimeout(() => restoreAllMessagesInChat(), 80);
+    });
+});

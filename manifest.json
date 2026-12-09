@@ -1,0 +1,11 @@
+{
+    "display_name": "Pixiv 插图",
+    "loading_order": 12,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "User",
+    "version": "0.1.0",
+    "auto_update": false
+}

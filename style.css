@@ -1,0 +1,1394 @@
+/* === 消息内嵌配图卡片（极简自适应像素布局，居中） === */
+.pixiv-auto-card {
+    margin: 10px auto 0;
+    position: relative;
+    width: fit-content;
+    max-width: min(100%, 560px);
+    border-radius: 12px;
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.pixiv-auto-card.is-collapsed .pixiv-auto-media,
+.pixiv-auto-card.is-collapsed .pixiv-auto-caption,
+.pixiv-auto-card.is-collapsed .pixiv-card-more-bar,
+.pixiv-auto-card.is-collapsed .pixiv-card-tag-editor,
+.pixiv-auto-card.is-collapsed .pixiv-card-tags-row,
+.pixiv-auto-card.is-collapsed .pixiv-auto-status {
+    display: none;
+}
+
+.pixiv-auto-collapsed-bar {
+    display: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.12));
+    background: rgba(255, 255, 255, 0.04);
+    max-width: 100%;
+    cursor: pointer;
+    user-select: none;
+}
+
+.pixiv-auto-collapsed-bar:hover {
+    background: rgba(255, 255, 255, 0.09);
+}
+
+.pixiv-auto-card.is-collapsed .pixiv-auto-collapsed-bar {
+    display: inline-flex;
+}
+
+.pixiv-auto-caption {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 6px 4px 0;
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.pixiv-auto-caption-meta {
+    flex: 1 1 0;
+    width: 0;
+    min-width: 0;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    opacity: 0.7;
+    font-size: 11px;
+}
+
+.pixiv-auto-caption-actions {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    flex-shrink: 0;
+}
+
+.pixiv-mini-btn {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 999px;
+    border: none !important;
+    outline: none !important;
+    box-shadow: none !important;
+    background: transparent;
+    color: inherit;
+    font-size: 12px;
+    text-decoration: none;
+    opacity: 0.72;
+    transition: background 0.15s ease, opacity 0.15s ease, color 0.15s ease, transform 0.12s ease;
+}
+
+.pixiv-card-more-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    padding: 4px 4px 0;
+}
+
+.pixiv-card-more-bar.is-hidden {
+    display: none;
+}
+
+.pixiv-mini-btn:hover,
+.pixiv-mini-btn.is-active {
+    background: rgba(255, 255, 255, 0.1);
+    opacity: 1;
+}
+
+.pixiv-mini-btn:active {
+    transform: scale(0.92);
+}
+
+.pixiv-mini-btn.is-fav,
+#pixiv-lb-like.is-fav {
+    color: #ff5c8a;
+    opacity: 1;
+}
+
+.pixiv-mini-btn:disabled {
+    opacity: 0.3;
+    cursor: not-allowed;
+    pointer-events: none;
+}
+
+.pixiv-card-tag-editor {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 4px 2px;
+}
+
+.pixiv-card-tag-editor.is-hidden {
+    display: none;
+}
+
+.pixiv-card-tag-editor input {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    padding: 3px 8px;
+}
+
+.pixiv-card-tags-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 4px 4px 0;
+}
+
+.pixiv-tag-pill {
+    cursor: pointer;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 1.5;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.14));
+    background: rgba(255, 255, 255, 0.05);
+    color: inherit;
+    opacity: 0.82;
+    transition: background 0.15s ease, opacity 0.15s ease, border-color 0.15s ease;
+}
+
+.pixiv-tag-pill:hover {
+    background: rgba(0, 150, 250, 0.22);
+    border-color: rgba(0, 150, 250, 0.55);
+    opacity: 1;
+}
+
+.pixiv-tag-popover {
+    position: fixed;
+    z-index: 10050;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 6px;
+    border-radius: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.2));
+    background: var(--SmartThemeBlurTintColor, rgba(20, 22, 28, 0.96));
+    color: var(--SmartThemeBodyColor, #eee);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    backdrop-filter: blur(10px);
+    font-size: 11px;
+}
+
+.pixiv-tag-popover.is-hidden {
+    display: none;
+}
+
+.pixiv-auto-tags {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 220px;
+    font-size: 11px;
+    opacity: 0.78;
+}
+
+.pixiv-auto-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+}
+
+.pixiv-auto-btn {
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 2px 8px;
+    border-radius: 6px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.18));
+    background: rgba(255, 255, 255, 0.06);
+    color: inherit;
+    font-size: 11px;
+    line-height: 1.5;
+    white-space: nowrap;
+    text-decoration: none;
+    transition: background 0.15s ease;
+}
+
+.pixiv-auto-btn:hover {
+    background: rgba(255, 255, 255, 0.16);
+}
+
+.pixiv-auto-media {
+    position: relative;
+    display: inline-flex;
+    justify-content: center;
+    align-items: center;
+    background: transparent;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.pixiv-auto-media img {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: 12px;
+    cursor: pointer;
+    transition: filter 0.2s ease;
+}
+
+.pixiv-auto-media.is-blurred img {
+    filter: blur(18px) brightness(0.75);
+    cursor: pointer;
+}
+
+.pixiv-auto-blur-tip {
+    position: absolute;
+    padding: 4px 12px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.68);
+    color: #fff;
+    font-size: 12px;
+    pointer-events: none;
+}
+
+.pixiv-auto-media:not(.is-blurred) .pixiv-auto-blur-tip {
+    display: none;
+}
+
+.pixiv-page-nav {
+    position: absolute;
+    bottom: 8px;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.68);
+    color: #fff;
+    font-size: 11px;
+}
+
+.pixiv-page-nav button {
+    background: none;
+    border: none;
+    color: #fff;
+    cursor: pointer;
+    padding: 0 4px;
+    font-size: 12px;
+}
+
+.pixiv-auto-status {
+    padding: 18px 12px;
+    text-align: center;
+    opacity: 0.75;
+}
+
+.pixiv-auto-footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    padding: 5px 10px;
+    font-size: 11px;
+    opacity: 0.8;
+    border-top: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.08));
+}
+
+.pixiv-auto-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* === 扩展设置面板（横向紧凑布局） === */
+.pixiv-settings-row {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin-bottom: 6px;
+}
+
+.pixiv-settings-row label {
+    margin: 0;
+}
+
+.pixiv-settings-checks {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px 12px;
+    margin-bottom: 8px;
+}
+
+.pixiv-settings-checks .checkbox_label {
+    margin: 0;
+    min-width: 0;
+    white-space: nowrap;
+}
+
+.pixiv-settings-checks .checkbox_label.is-disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.pixiv-settings-section {
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.03);
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.1));
+}
+
+.pixiv-section-title {
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 7px;
+    padding-bottom: 4px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.08));
+    opacity: 0.95;
+}
+
+.pixiv-mode-block {
+    padding: 6px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.02);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    margin-bottom: 6px;
+    transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.pixiv-mode-block.is-active {
+    border-color: rgba(0, 150, 250, 0.55);
+    background: rgba(0, 150, 250, 0.08);
+}
+
+.pixiv-mode-block:last-child {
+    margin-bottom: 0;
+}
+
+.pixiv-mode-block > .checkbox_label,
+.pixiv-mode-block > .pixiv-radio-label {
+    margin: 0;
+    font-weight: 500;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    cursor: pointer;
+}
+
+.pixiv-radio-label input[type="radio"] {
+    margin: 0;
+    accent-color: #0096fa;
+    cursor: pointer;
+}
+
+.pixiv-sub-options {
+    margin: 6px 0 2px 10px;
+    padding: 6px 8px 6px 10px;
+    border-left: 2px solid rgba(0, 150, 250, 0.55);
+    background: rgba(0, 0, 0, 0.14);
+    border-radius: 0 6px 6px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    transition: opacity 0.15s ease;
+}
+
+.pixiv-sub-options.is-disabled {
+    opacity: 0.48;
+    border-left-color: rgba(255, 255, 255, 0.2);
+}
+
+.pixiv-sub-options .checkbox_label {
+    margin: 0;
+}
+
+.pixiv-sub-hint {
+    font-size: 11px;
+    opacity: 0.72;
+    margin: 2px 0 0 22px;
+    line-height: 1.35;
+}
+
+.pixiv-settings-grid2 {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.pixiv-settings-grid3 {
+    display: grid;
+    grid-template-columns: 1.3fr 0.8fr 1fr;
+    gap: 6px;
+    margin-bottom: 6px;
+}
+
+.pixiv-btn-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.pixiv-btn-row .menu_button {
+    width: auto !important;
+    flex: 1 1 auto;
+    min-width: 96px;
+    margin: 0 !important;
+    text-align: center;
+    justify-content: center;
+}
+
+.pixiv-settings-inline {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pixiv-settings-inline input,
+.pixiv-settings-inline select {
+    flex: 1;
+    min-width: 0;
+}
+
+.pixiv-settings-inline .menu_button {
+    white-space: nowrap;
+    flex-shrink: 0;
+    width: auto !important;
+    margin: 0 !important;
+}
+
+.pixiv-account-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.12));
+    margin-bottom: 6px;
+    font-size: 12px;
+}
+
+.pixiv-account-info {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+.pixiv-account-avatar {
+    width: 28px;
+    height: 28px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.pixiv-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    background: rgba(0, 150, 250, 0.25);
+    border: 1px solid rgba(0, 150, 250, 0.5);
+}
+
+.pixiv-prompt-preview {
+    width: 100%;
+    min-height: 46px;
+    font-size: 12px;
+    resize: vertical;
+}
+
+.pixiv-blocked-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.pixiv-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
+}
+
+.pixiv-chip button {
+    background: none;
+    border: none;
+    color: inherit;
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: 12px;
+    opacity: 0.75;
+}
+
+.pixiv-chip button:hover {
+    opacity: 1;
+}
+
+/* === Cookie 获取教程 === */
+.pixiv-cookie-guide {
+    font-size: 12px;
+    border: 1px dashed var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.2));
+    border-radius: 8px;
+    padding: 6px 10px;
+    background: rgba(255, 255, 255, 0.03);
+}
+
+.pixiv-cookie-guide summary {
+    cursor: pointer;
+    user-select: none;
+}
+
+.pixiv-cookie-guide-body {
+    margin-top: 6px;
+    line-height: 1.6;
+    opacity: 0.9;
+}
+
+.pixiv-cookie-guide-body p {
+    margin: 6px 0;
+}
+
+.pixiv-cookie-guide-body code {
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: rgba(255, 255, 255, 0.1);
+}
+
+/* === 悬浮刷图入口与抽屉 === */
+.pixiv-fab {
+    position: fixed;
+    right: 16px;
+    bottom: 84px;
+    z-index: 9990;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: #0096fa;
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(0, 150, 250, 0.38);
+    cursor: pointer;
+    touch-action: none;
+    user-select: none;
+    transition: transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.pixiv-fab:hover {
+    transform: scale(1.06);
+    box-shadow: 0 6px 18px rgba(0, 150, 250, 0.5);
+}
+
+.pixiv-fab-icon {
+    display: block;
+    pointer-events: none;
+}
+
+.pixiv-fab.is-hidden {
+    display: none;
+}
+
+.pixiv-drawer {
+    position: fixed;
+    top: 52px;
+    right: 14px;
+    width: min(420px, calc(100vw - 28px));
+    height: min(76vh, 720px);
+    z-index: 9995;
+    display: flex;
+    flex-direction: column;
+    border-radius: 12px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.18));
+    background: var(--SmartThemeBlurTintColor, rgba(18, 20, 26, 0.94));
+    color: var(--SmartThemeBodyColor, #eee);
+    box-shadow: 0 10px 36px rgba(0, 0, 0, 0.5);
+    backdrop-filter: blur(12px);
+    overflow: hidden;
+}
+
+.pixiv-drawer.is-hidden {
+    display: none;
+}
+
+.pixiv-drawer-top {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 5px 10px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.1));
+    font-weight: 600;
+    font-size: 13px;
+    cursor: default;
+    touch-action: none;
+    user-select: none;
+}
+
+.pixiv-drawer-tabs {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 5px 8px 3px;
+}
+
+.pixiv-tab-btn {
+    flex: 1 1 auto;
+    padding: 3px 6px;
+    border-radius: 7px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.14));
+    background: rgba(255, 255, 255, 0.04);
+    color: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    white-space: nowrap;
+}
+
+.pixiv-tab-btn.is-active {
+    background: rgba(0, 150, 250, 0.28);
+    border-color: rgba(0, 150, 250, 0.65);
+}
+
+.pixiv-drawer-search {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 4px 8px;
+}
+
+.pixiv-drawer-search input,
+.pixiv-drawer-search select {
+    flex: 1;
+    min-width: 0;
+    margin: 0 !important;
+    height: 30px;
+    box-sizing: border-box;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+.pixiv-drawer-search button {
+    flex-shrink: 0;
+    margin: 0 !important;
+    height: 30px;
+    min-height: 0 !important;
+    padding: 0 10px !important;
+    line-height: 28px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    white-space: nowrap;
+}
+
+.pixiv-drawer-search.is-hidden {
+    display: none;
+}
+
+.pixiv-drawer-filters {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 8px 4px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.08));
+    font-size: 11px;
+}
+
+.pixiv-drawer-filters select,
+.pixiv-drawer-filters input {
+    flex: 1;
+    min-width: 0;
+    font-size: 11px;
+    padding: 3px 6px;
+}
+
+.pixiv-drawer-filters.is-hidden,
+#pixiv-drawer-filter-bar .is-hidden {
+    display: none !important;
+}
+
+.pixiv-grid-badges {
+    position: absolute;
+    top: 5px;
+    left: 5px;
+    right: 5px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    pointer-events: none;
+    z-index: 2;
+}
+
+.pixiv-grid-badge {
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.68);
+    color: #fff;
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.pixiv-grid-heart {
+    pointer-events: auto;
+    cursor: pointer;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    border: none;
+    background: rgba(0, 0, 0, 0.58);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    margin-left: auto;
+    transition: transform 0.12s ease, color 0.15s ease;
+}
+
+.pixiv-grid-heart:hover {
+    transform: scale(1.08);
+}
+
+.pixiv-grid-heart.is-fav {
+    color: #ff5c8a;
+}
+
+.pixiv-artist-btn {
+    background: none;
+    border: none;
+    color: #7cc4ff;
+    cursor: pointer;
+    padding: 0 2px;
+    font-size: inherit;
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.pixiv-artist-btn:hover {
+    color: #a6d8ff;
+}
+
+.pixiv-bookmark-tags-bar {
+    flex-shrink: 0;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 8px 5px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.1));
+}
+
+.pixiv-bookmark-tags-bar.is-hidden {
+    display: none;
+}
+
+.pixiv-btag-chip {
+    flex-shrink: 0;
+    cursor: pointer;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
+    background: rgba(255, 255, 255, 0.05);
+    color: inherit;
+    white-space: nowrap;
+}
+
+.pixiv-btag-chip.is-active {
+    background: rgba(0, 150, 250, 0.28);
+    border-color: rgba(0, 150, 250, 0.65);
+}
+
+.pixiv-drawer-grid {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 6px 8px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: max-content;
+    gap: 6px;
+    align-content: start;
+}
+
+.pixiv-grid-item {
+    position: relative;
+    min-width: 0;
+    border-radius: 8px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.25);
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.1));
+    display: flex;
+    flex-direction: column;
+}
+
+.pixiv-grid-thumb-wrap {
+    position: relative;
+    width: 100%;
+    padding-top: 100%;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.3);
+}
+
+.pixiv-grid-thumb {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    cursor: zoom-in;
+    display: block;
+}
+
+.pixiv-grid-meta {
+    padding: 4px 6px;
+    font-size: 11px;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+}
+
+.pixiv-grid-title {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pixiv-grid-actions {
+    display: flex;
+    align-items: stretch;
+    gap: 3px;
+}
+
+.pixiv-grid-actions .pixiv-auto-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 10px;
+    padding: 2px 3px;
+    white-space: nowrap;
+}
+
+.pixiv-drawer-bottom {
+    flex-shrink: 0;
+    padding: 4px 8px;
+    border-top: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.1));
+    display: flex;
+    justify-content: center;
+}
+
+/* === 悬浮窗内竖向图片详情视图 === */
+.pixiv-drawer.is-in-detail #pixiv-drawer-filter-bar {
+    display: none !important;
+}
+
+.pixiv-drawer-grid.is-hidden,
+.pixiv-drawer-detail.is-hidden {
+    display: none !important;
+}
+
+.pixiv-drawer-detail {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.pixiv-detail-topbar {
+    position: sticky;
+    top: -8px;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 8px;
+    margin: -8px -8px 0;
+    background: var(--SmartThemeBlurTintColor, rgba(18, 20, 26, 0.95));
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.1));
+    backdrop-filter: blur(8px);
+}
+
+.pixiv-detail-title {
+    flex: 1;
+    min-width: 0;
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pixiv-detail-nav {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.pixiv-detail-meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 11px;
+}
+
+.pixiv-detail-page-badge {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    font-size: 10px;
+    font-weight: 600;
+}
+
+.pixiv-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+}
+
+.pixiv-detail-actions .pixiv-auto-btn {
+    flex: 1 1 auto;
+    font-size: 11px;
+    padding: 3px 6px;
+}
+
+.pixiv-detail-actions .pixiv-auto-btn.is-fav {
+    color: #ff5c8a;
+    border-color: rgba(255, 92, 138, 0.45);
+}
+
+.pixiv-auto-btn.is-blocked,
+#pixiv-lb-block.is-blocked {
+    color: #ff8a65;
+    border-color: rgba(255, 138, 101, 0.7);
+    box-shadow: 0 0 0 1px rgba(255, 138, 101, 0.35);
+    background: rgba(255, 138, 101, 0.14);
+}
+
+.pixiv-detail-images {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.pixiv-detail-img-wrap {
+    position: relative;
+    width: 100%;
+    border-radius: 8px;
+    overflow: hidden;
+    background: rgba(0, 0, 0, 0.25);
+    cursor: zoom-in;
+}
+
+.pixiv-detail-img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 8px;
+}
+
+.pixiv-detail-img-num {
+    position: absolute;
+    bottom: 6px;
+    right: 8px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.65);
+    color: #fff;
+    font-size: 10px;
+}
+
+.pixiv-detail-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding-bottom: 4px;
+}
+
+/* === 搜画师结果卡片 === */
+.pixiv-user-card {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 8px;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.12));
+    background: rgba(0, 0, 0, 0.22);
+    cursor: pointer;
+    transition: background 0.15s ease;
+}
+
+.pixiv-user-card:hover {
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.pixiv-user-card-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.pixiv-user-avatar {
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    object-fit: cover;
+    flex-shrink: 0;
+}
+
+.pixiv-user-avatar-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.08);
+    font-size: 14px;
+}
+
+.pixiv-user-card-info {
+    flex: 1;
+    min-width: 0;
+}
+
+.pixiv-user-card-name {
+    font-size: 12px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.pixiv-user-card-id {
+    font-size: 10px;
+    opacity: 0.65;
+}
+
+.pixiv-user-previews {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+}
+
+.pixiv-user-previews img {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    border-radius: 6px;
+    display: block;
+}
+
+/* === 大图预览弹窗（适配手机端 100dvh 与安全区） === */
+.pixiv-lightbox {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100dvh;
+    box-sizing: border-box;
+    z-index: 10020;
+    background: rgba(0, 0, 0, 0.9);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    padding: env(safe-area-inset-top, 12px) 12px env(safe-area-inset-bottom, 14px);
+    overflow: hidden;
+}
+
+.pixiv-lightbox.is-hidden {
+    display: none;
+}
+
+.pixiv-lightbox-stage {
+    position: relative;
+    flex: 0 1 auto;
+    min-height: 0;
+    width: 100%;
+    max-height: calc(100dvh - 150px);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    touch-action: pan-y;
+}
+
+.pixiv-lightbox-nav-btn {
+    position: absolute;
+    top: 50%;
+    transform: translateY(-50%);
+    z-index: 10022;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.22);
+    background: rgba(0, 0, 0, 0.48);
+    color: #fff;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.65;
+    transition: opacity 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+
+.pixiv-lightbox-nav-btn:hover {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.78);
+}
+
+.pixiv-lightbox-nav-btn.is-prev {
+    left: 14px;
+}
+
+.pixiv-lightbox-nav-btn.is-next {
+    right: 14px;
+}
+
+.pixiv-lightbox-nav-btn.is-hidden {
+    display: none;
+}
+
+@media (max-width: 640px) {
+    .pixiv-lightbox-nav-btn {
+        width: 32px;
+        height: 32px;
+        font-size: 14px;
+        opacity: 0.45;
+    }
+    .pixiv-lightbox-nav-btn.is-prev {
+        left: 6px;
+    }
+    .pixiv-lightbox-nav-btn.is-next {
+        right: 6px;
+    }
+}
+
+.pixiv-lightbox-img {
+    max-width: 100%;
+    max-height: calc(100dvh - 155px);
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: 8px;
+    transition: transform 0.12s ease-out;
+    transform-origin: center center;
+}
+
+.pixiv-lightbox-bar {
+    flex-shrink: 0;
+    margin-top: 8px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    color: #fff;
+    font-size: 12px;
+    width: 100%;
+    max-width: min(94vw, 760px);
+    align-self: center;
+}
+
+.pixiv-lightbox-header {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    max-width: 100%;
+    min-width: 0;
+}
+
+.pixiv-lightbox-bar #pixiv-lightbox-title {
+    max-width: 60vw;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-weight: 500;
+}
+
+.pixiv-lightbox-pager {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.pixiv-lightbox-pager.is-hidden {
+    display: none;
+}
+
+.pixiv-lightbox-actions {
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: center;
+    justify-content: safe center;
+    gap: 6px;
+    max-width: 100%;
+    overflow-x: auto;
+    white-space: nowrap;
+}
+
+.pixiv-lightbox-close-top {
+    position: absolute;
+    top: max(10px, env(safe-area-inset-top, 10px));
+    right: 12px;
+    z-index: 10025;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    font-size: 16px;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+@media (max-width: 640px) {
+    .pixiv-lightbox-actions .pixiv-auto-btn,
+    .pixiv-lightbox-pager .pixiv-auto-btn {
+        padding: 4px 8px;
+        font-size: 11px;
+    }
+}
+
+.pixiv-lightbox-tags {
+    flex-shrink: 0;
+    align-self: center;
+    margin: 6px auto 0;
+    max-width: min(94vw, 760px);
+    overflow-x: auto;
+    overflow-y: hidden;
+    display: flex;
+    flex-wrap: nowrap;
+    justify-content: safe center;
+    gap: 5px;
+    white-space: nowrap;
+    color: #fff;
+}
+
+.pixiv-lightbox-tags .pixiv-tag-pill {
+    flex-shrink: 0;
+}
+
+/* === 动图播放/暂停角标 === */
+.pixiv-ugoira-toggle {
+    position: absolute;
+    top: 8px;
+    left: 8px;
+    z-index: 2;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(0, 0, 0, 0.62);
+    color: #fff;
+    font-size: 11px;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.85;
+    transition: opacity 0.15s ease, background 0.15s ease;
+}
+
+.pixiv-ugoira-toggle:hover {
+    opacity: 1;
+    background: rgba(0, 0, 0, 0.85);
+}
+
+.pixiv-ugoira-toggle.is-hidden {
+    display: none;
+}
+
+/* === 悬浮窗站内收藏标签快捷栏 === */
+.pixiv-drawer-saved-tags {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 10px 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    white-space: nowrap;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.08));
+    flex-shrink: 0;
+}
+
+.pixiv-drawer-saved-tags.is-hidden {
+    display: none;
+}
+
+.pixiv-btag-chip {
+    flex-shrink: 0;
+    cursor: pointer;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    line-height: 1.5;
+    border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.16));
+    background: rgba(255, 255, 255, 0.05);
+    color: inherit;
+    transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.pixiv-btag-chip:hover {
+    background: rgba(0, 150, 250, 0.2);
+    border-color: rgba(0, 150, 250, 0.55);
+}
+
+.pixiv-btag-chip.is-active {
+    background: rgba(0, 150, 250, 0.28);
+    border-color: rgba(0, 150, 250, 0.85);
+    font-weight: 600;
+}
+
+.pixiv-btag-chip.pixiv-btag-action {
+    border-style: dashed;
+    opacity: 0.9;
+}
+
+.pixiv-btag-count {
+    opacity: 0.65;
+    font-size: 10px;
+}
+
+.pixiv-saved-tags-empty {
+    font-size: 11px;
+    opacity: 0.65;
+}
+
+.pixiv-lightbox-img {
+    user-select: none;
+    -webkit-user-drag: none;
+}
