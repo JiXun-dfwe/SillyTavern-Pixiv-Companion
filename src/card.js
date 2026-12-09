@@ -117,6 +117,9 @@ export function renderCardIllust(card, word, illust) {
         card.classList.remove('is-collapsed');
     } else if (card.dataset.userExpanded === '0') {
         card.classList.add('is-collapsed');
+    } else if (typeof illust?.isCollapsed === 'boolean') {
+        card.classList.toggle('is-collapsed', illust.isCollapsed);
+        card.dataset.userExpanded = illust.isCollapsed ? '0' : '1';
     } else {
         card.classList.toggle('is-collapsed', !s.defaultExpandCard);
     }
@@ -208,11 +211,27 @@ function bindCardActions(card, illust) {
                 delete card.dataset.deferred;
                 card.dataset.userExpanded = '1';
                 card.classList.remove('is-collapsed');
+                const ctx = window.SillyTavern?.getContext?.();
+                const msg = ctx?.chat?.[mesId];
+                if (msg?.extra?.pixiv_illust) {
+                    msg.extra.pixiv_illust.isCollapsed = false;
+                    ctx.saveChatConditional?.();
+                }
                 loadIllustForMessage(mesId, false);
                 return;
             }
             card.classList.toggle('is-collapsed');
-            card.dataset.userExpanded = card.classList.contains('is-collapsed') ? '0' : '1';
+            const isCollapsed = card.classList.contains('is-collapsed');
+            card.dataset.userExpanded = isCollapsed ? '0' : '1';
+            if (illust) {
+                illust.isCollapsed = isCollapsed;
+            }
+            const ctx = window.SillyTavern?.getContext?.();
+            const msg = ctx?.chat?.[mesId];
+            if (msg?.extra?.pixiv_illust) {
+                msg.extra.pixiv_illust.isCollapsed = isCollapsed;
+                ctx.saveChatConditional?.();
+            }
             const cardImg = card.querySelector('.pixiv-auto-media img');
             cardImg?._ugoiraController?.resumeIfReady?.();
         });
@@ -448,6 +467,9 @@ export function persistIllustToMessage(ctx, messageId, word, detail, customWord 
     const message = ctx?.chat?.[messageId];
     if (!message) return;
     if (!message.extra) message.extra = {};
+    const persistedCollapsed = typeof detail.isCollapsed === 'boolean'
+        ? detail.isCollapsed
+        : (typeof message.extra.pixiv_illust?.isCollapsed === 'boolean' ? message.extra.pixiv_illust.isCollapsed : undefined);
     message.extra.pixiv_illust = {
         word,
         customWord: customWord || '',
@@ -463,6 +485,7 @@ export function persistIllustToMessage(ctx, messageId, word, detail, customWord 
         isLiked: Boolean(detail.isBookmarked || detail.isLiked),
         isBookmarked: Boolean(detail.isBookmarked || detail.isLiked),
         bookmarkId: detail.bookmarkId || '',
+        ...(typeof persistedCollapsed === 'boolean' ? { isCollapsed: persistedCollapsed } : {}),
     };
     if (typeof ctx.saveChat === 'function') {
         ctx.saveChat();

@@ -1,6 +1,6 @@
 /* === 消息内嵌配图卡片（极简自适应像素布局，居中） === */
 .pixiv-auto-card {
-    margin: 10px auto 0;
+    margin: 2px auto 0;
     position: relative;
     width: fit-content;
     max-width: min(100%, 560px);
@@ -8,6 +8,10 @@
     overflow: hidden;
     font-size: 12px;
     line-height: 1.4;
+}
+
+.pixiv-auto-card.is-collapsed {
+    margin-top: 0;
 }
 
 .pixiv-auto-card.is-collapsed .pixiv-auto-media,
@@ -24,7 +28,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 4px 12px;
+    padding: 3px 10px;
     border-radius: 999px;
     border: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.12));
     background: rgba(255, 255, 255, 0.04);
