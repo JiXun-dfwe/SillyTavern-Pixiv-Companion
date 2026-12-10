@@ -14,6 +14,14 @@
     margin-top: 0;
 }
 
+.pixiv-auto-card.is-inline {
+    margin: 10px auto;
+}
+
+.pixiv-auto-card.is-inline.is-collapsed {
+    margin: 6px auto;
+}
+
 .pixiv-auto-card.is-collapsed .pixiv-auto-media,
 .pixiv-auto-card.is-collapsed .pixiv-auto-caption,
 .pixiv-auto-card.is-collapsed .pixiv-card-more-bar,
@@ -97,11 +105,23 @@
 
 .pixiv-card-more-bar {
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     align-items: center;
     justify-content: flex-end;
-    gap: 6px;
+    gap: 5px;
     padding: 4px 4px 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.pixiv-card-more-bar::-webkit-scrollbar {
+    display: none;
+}
+
+.pixiv-card-more-bar .pixiv-auto-btn,
+.pixiv-card-more-bar .pixiv-mini-btn {
+    flex-shrink: 0;
+    white-space: nowrap;
 }
 
 .pixiv-card-more-bar.is-hidden {
@@ -227,8 +247,104 @@
     transition: background 0.15s ease;
 }
 
-.pixiv-auto-btn:hover {
-    background: rgba(255, 255, 255, 0.16);
+.pixiv-auto-btn:hover,
+.pixiv-auto-btn.is-active {
+    background: rgba(0, 150, 250, 0.28);
+    border-color: rgba(0, 150, 250, 0.6);
+}
+
+.pixiv-drawer-filter-panel {
+    flex-shrink: 0;
+    padding: 7px 8px;
+    border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.1));
+    background: rgba(255, 255, 255, 0.03);
+    font-size: 11px;
+}
+
+.pixiv-drawer-filter-panel.is-hidden {
+    display: none;
+}
+
+.pixiv-df-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 8px;
+    margin-bottom: 6px;
+}
+
+.pixiv-df-field {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.pixiv-df-field label {
+    flex: 0 0 46px;
+    margin: 0;
+    opacity: 0.85;
+    white-space: nowrap;
+}
+
+.pixiv-df-field select {
+    flex: 1;
+    min-width: 0;
+    margin: 0 !important;
+    padding: 2px 6px;
+    height: 26px;
+    font-size: 11px;
+}
+
+.pixiv-df-bottom {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.pixiv-df-likes {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+}
+
+.pixiv-df-likes label {
+    margin: 0;
+    opacity: 0.85;
+    line-height: 1;
+}
+
+.pixiv-df-likes input {
+    width: 64px !important;
+    margin: 0 !important;
+    padding: 2px 6px;
+    height: 24px;
+    font-size: 11px;
+    box-sizing: border-box;
+}
+
+.pixiv-df-bottom .checkbox_label {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    height: 24px;
+    line-height: 1;
+    margin: 0 !important;
+    padding: 0;
+    font-size: 11px;
+    white-space: nowrap;
+}
+
+.pixiv-df-bottom .checkbox_label input[type="checkbox"] {
+    margin: 0 !important;
+    transform: none !important;
+}
+
+.pixiv-df-bottom #pixiv-df-reset {
+    margin-left: auto;
+    height: 24px;
+    padding: 0 8px;
 }
 
 .pixiv-auto-media {
@@ -330,12 +446,12 @@
 .pixiv-settings-checks {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 12px;
-    margin-bottom: 8px;
+    gap: 5px 12px;
+    margin-bottom: 6px;
 }
 
 .pixiv-settings-checks .checkbox_label {
-    margin: 0;
+    margin: 0 !important;
     min-width: 0;
     white-space: nowrap;
 }
@@ -360,6 +476,33 @@
     padding-bottom: 4px;
     border-bottom: 1px solid var(--SmartThemeBorderColor, rgba(255, 255, 255, 0.08));
     opacity: 0.95;
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    user-select: none;
+}
+
+.pixiv-section-title::-webkit-details-marker {
+    display: none;
+}
+
+.pixiv-section-title::after {
+    content: '▾';
+    font-size: 11px;
+    opacity: 0.7;
+    transition: transform 0.15s ease;
+}
+
+details.pixiv-settings-section:not([open]) > .pixiv-section-title {
+    margin-bottom: 0;
+    padding-bottom: 0;
+    border-bottom-color: transparent;
+}
+
+details.pixiv-settings-section:not([open]) > .pixiv-section-title::after {
+    transform: rotate(-90deg);
 }
 
 .pixiv-mode-block {
@@ -582,7 +725,7 @@
     position: fixed;
     right: 16px;
     bottom: 84px;
-    z-index: 9990;
+    z-index: 10005;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -1183,6 +1326,9 @@
 }
 
 @media (max-width: 640px) {
+    .pixiv-fab {
+        bottom: max(84px, calc(76px + env(safe-area-inset-bottom, 0px)));
+    }
     .pixiv-lightbox-nav-btn {
         width: 32px;
         height: 32px;

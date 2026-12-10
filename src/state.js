@@ -8,11 +8,49 @@ import {
 export const EXTENSION_NAME = 'Pixiv-Companion';
 export const API_BASE = '/api/plugins/pixiv-proxy';
 
-export const PIC_TAG_REGEX = /<pic\s+tags\s*=\s*["']([^"']+)["']\s*\/?>/gi;
+export const PIC_TAG_REGEX = /<(pic(?:-bg|-cg)?)\s+tags\s*=\s*["']([^"']+)["'][^>]*\/?>/gi;
+export const PIXIV_WB_REGEX = /\[(PIXIV|PIXIV_BG|PIXIV_CG)\s*:\s*([^\]]+)\]/gi;
 
-export const DEFAULT_PROMPT_TEMPLATE = `[配图规则]
-在每次回复的最后，根据当前画面场景、角色外貌与情绪，输出一行配图标签：<pic tags="标签1,标签2,标签3,标签4" />。
-要求：优先使用 Pixiv 常见日文标签（如 女の子, 白髪, 赤目, 笑顔, カフェ, 夜景），可输出 3~6 个词，用英文逗号分隔。`;
+export const SCENE_EXCLUDE_TAGS = new Set([
+    '1girl', '1boy', '2girls', '2boys', 'multiple girls', 'multiple boys',
+    'girl', 'boy', '女の子', '男の子', 'オリジナルキャラクター', '立ち絵', 'ちびキャラ',
+]);
+
+export const SCENE_BOOST_TAGS = [
+    '風景', '背景', '背景のみ', '誰もいない', '夜景', '自然', '街並み', '空',
+];
+
+export const CG_EXCLUDE_TAGS = new Set([
+    '立ち絵', '落書き', '練習', 'アイコン', 'ちびキャラ', '4コマ', '漫画', '設定画', '三面図',
+]);
+
+export const CG_BOOST_TAGS = [
+    '一枚絵', '背景', '光', '逆光', '陰影', '極上の構図', '構図', '雰囲気', '綺麗', '夕暮れ', '夜景',
+];
+
+export function buildDefaultPromptTemplate(tagCount = 1, placement = 'end') {
+    const count = Math.max(1, Math.min(5, Math.floor(Number(tagCount) || 1)));
+    const countText = count === 1
+        ? '输出 1 个配图标签'
+        : `根据剧情节奏输出 1~${count} 个配图标签（同一段落不重复输出）`;
+    const placeText = placement === 'inline'
+        ? '在正文中场景切换、动作转折或情绪高潮的段落之间单独成行插入'
+        : (placement === 'mixed'
+            ? '在正文关键段落之间（单独成行）或回复末尾插入'
+            : '在每次回复的最后单独成行输出');
+
+    return `[配图规则]
+${placeText}，${countText}，按画面类型选用以下标签之一：
+- 常规人物与场景：<pic tags="标签1,标签2,标签3,标签4" />
+- 纯风景/背景空镜（不含人物）：<pic-bg tags="场景1,场景2,时间/天气" />
+- 重要亲密/R-18/NSFW 剧情 CG：<pic-cg tags="R-18,NSFW动作/体位/亲密接触,神情/体态,场景" />
+要求：
+1. 优先使用 Pixiv 常见日文标签（如 女の子, 白髪, 赤目, 笑顔, カフェ, 夜景），每组输出 3~6 个词，用英文逗号分隔。
+2. 涉及成人/NSFW/亲密剧情时优先选用 <pic-cg>，并侧重使用 Pixiv 常见 R-18 日文标签（如 R-18, 裸, 乳首, 胸, 汗, 事後, 正常位, 後背位, 騎乗位, パイズリ, フェラ, 絶頂 等，按剧情实际尺度选用）。
+3. 标签需紧贴当前段落画面；若在正文中间插入，需独立成行，不要打断句子。`;
+}
+
+export const DEFAULT_PROMPT_TEMPLATE = buildDefaultPromptTemplate(1, 'end');
 
 export const defaultSettings = {
     enabled: true,
@@ -37,7 +75,27 @@ export const defaultSettings = {
     hideNoIllustArtists: false,
     manualTagMode: false,
     manualTags: '',
+    onlyWorldbook: false,
+    skipFirstFloor: true,
     maxRecentRenderFloors: 10,
+    insertPosition: 'end', // 'end' | 'middle' | 'middle_end'
+    maxIllustsPerFloor: 2,
+    worldbookInlineInsert: true,
+    worldbookStripTags: true,
+    worldbookSkipDuplicate: false,
+    drawerFilters: {
+        mode: 'safe',
+        order: 'date_d',
+        aiFilter: 'all',
+        hideManga: false,
+        hideUgoira: false,
+        qualityBoost: true,
+        qualityThreshold: '1000users入り',
+        minLikes: 0,
+    },
+    cgForceR18: false,
+    scenePurify: true,
+    searchMode: 's_tag', // 's_tag' | 's_tag_full'
     blurMask: false,
     defaultExpandCard: true,
     defaultExpandActions: false,
@@ -45,6 +103,8 @@ export const defaultSettings = {
     promptPosition: extension_prompt_types.IN_CHAT,
     promptDepth: 0,
     promptRole: extension_prompt_roles.SYSTEM,
+    promptTagCount: 1,
+    promptTagPlacement: 'end',
     promptTemplate: DEFAULT_PROMPT_TEMPLATE,
     blockedTags: '漫画,4コマ,講座,R-18G',
     blockedUsers: [],
@@ -59,6 +119,7 @@ export const messageHistoryMap = new Map(); // mesId -> { items: [{ word, illust
 
 export const runtimeFlags = {
     lastChatWord: '女の子,笑顔',
+    lastWorldbookTags: '',
     cachedFollowedUserIds: null,
 };
 
@@ -149,21 +210,60 @@ export function getSettings() {
     if (typeof s.hideNoIllustArtists !== 'boolean') s.hideNoIllustArtists = false;
     if (typeof s.manualTagMode !== 'boolean') s.manualTagMode = false;
     if (typeof s.manualTags !== 'string') s.manualTags = '';
+    if (typeof s.onlyWorldbook !== 'boolean') s.onlyWorldbook = false;
+    if (typeof s.skipFirstFloor !== 'boolean') s.skipFirstFloor = true;
     if (s.onlyBookmarks) {
         s.onlyDiscovery = false;
         s.onlyFollowedArtists = false;
         s.manualTagMode = false;
+        s.onlyWorldbook = false;
     } else if (s.onlyDiscovery) {
         s.onlyFollowedArtists = false;
         s.manualTagMode = false;
+        s.onlyWorldbook = false;
     } else if (s.onlyFollowedArtists) {
         s.manualTagMode = false;
+        s.onlyWorldbook = false;
+    } else if (s.manualTagMode) {
+        s.onlyWorldbook = false;
     }
     if (!Number.isFinite(Number(s.maxRecentRenderFloors)) || Number(s.maxRecentRenderFloors) < 0) {
         s.maxRecentRenderFloors = 10;
     } else {
         s.maxRecentRenderFloors = Math.min(200, Math.floor(Number(s.maxRecentRenderFloors)));
     }
+    if (!['end', 'middle', 'middle_end'].includes(s.insertPosition)) {
+        s.insertPosition = 'end';
+    }
+    if (typeof s.cgForceR18 !== 'boolean') s.cgForceR18 = false;
+    if (!Number.isFinite(Number(s.maxIllustsPerFloor)) || Number(s.maxIllustsPerFloor) < 1) {
+        s.maxIllustsPerFloor = 2;
+    } else {
+        s.maxIllustsPerFloor = Math.min(5, Math.floor(Number(s.maxIllustsPerFloor)));
+    }
+    if (typeof s.worldbookInlineInsert !== 'boolean') s.worldbookInlineInsert = true;
+    if (typeof s.worldbookStripTags !== 'boolean') s.worldbookStripTags = true;
+    if (typeof s.worldbookSkipDuplicate !== 'boolean') s.worldbookSkipDuplicate = false;
+    if (!s.drawerFilters || typeof s.drawerFilters !== 'object') {
+        s.drawerFilters = { ...defaultSettings.drawerFilters };
+    }
+    const df = s.drawerFilters;
+    if (!['safe', 'all', 'r18'].includes(df.mode)) df.mode = 'safe';
+    if (!['date_d', 'popular_d'].includes(df.order)) df.order = 'date_d';
+    if (!['all', 'hide_ai', 'only_ai'].includes(df.aiFilter)) df.aiFilter = 'all';
+    if (typeof df.hideManga !== 'boolean') df.hideManga = false;
+    if (typeof df.hideUgoira !== 'boolean') df.hideUgoira = false;
+    if (typeof df.qualityBoost !== 'boolean') df.qualityBoost = true;
+    if (!['500users入り', '1000users入り', '5000users入り', '10000users入り'].includes(df.qualityThreshold)) {
+        df.qualityThreshold = '1000users入り';
+    }
+    if (!Number.isFinite(Number(df.minLikes)) || Number(df.minLikes) < 0) {
+        df.minLikes = 0;
+    } else {
+        df.minLikes = Math.min(1000000, Math.floor(Number(df.minLikes)));
+    }
+    if (typeof s.scenePurify !== 'boolean') s.scenePurify = true;
+    if (!['s_tag', 's_tag_full'].includes(s.searchMode)) s.searchMode = 's_tag';
     if (typeof s.blurMask !== 'boolean') s.blurMask = false;
     if (typeof s.defaultExpandCard !== 'boolean') s.defaultExpandCard = true;
     if (typeof s.defaultExpandActions !== 'boolean') s.defaultExpandActions = false;
@@ -183,14 +283,26 @@ export function getSettings() {
     } else {
         s.promptRole = Number(s.promptRole);
     }
+    if (!Number.isFinite(Number(s.promptTagCount)) || Number(s.promptTagCount) < 1) {
+        s.promptTagCount = 1;
+    } else {
+        s.promptTagCount = Math.min(5, Math.floor(Number(s.promptTagCount)));
+    }
+    if (!['end', 'inline', 'mixed'].includes(s.promptTagPlacement)) {
+        s.promptTagPlacement = 'end';
+    }
     if (typeof s.promptTemplate !== 'string' || !s.promptTemplate.trim()) {
-        s.promptTemplate = DEFAULT_PROMPT_TEMPLATE;
+        s.promptTemplate = buildDefaultPromptTemplate(s.promptTagCount, s.promptTagPlacement);
     }
     if (typeof s.blockedTags !== 'string') s.blockedTags = defaultSettings.blockedTags;
     if (!Array.isArray(s.blockedUsers)) s.blockedUsers = [];
     if (!s.characterTags || typeof s.characterTags !== 'object') s.characterTags = {};
     if (!Array.isArray(s.savedBookmarkTags)) s.savedBookmarkTags = [];
     return s;
+}
+
+export function getDrawerFilters() {
+    return getSettings().drawerFilters;
 }
 
 export function syncExtensionPrompt() {
@@ -255,15 +367,26 @@ export function normalizeSearchWord(rawTags) {
         .join(' ');
 }
 
-export function extractLastPicTags(rawText) {
-    if (!rawText) return '';
+export function extractLastPicTrigger(rawText) {
+    if (!rawText) return null;
     PIC_TAG_REGEX.lastIndex = 0;
     let match;
-    let lastTags = '';
+    let last = null;
     while ((match = PIC_TAG_REGEX.exec(rawText)) !== null) {
-        lastTags = match[1].trim();
+        const tagKind = String(match[1] || 'pic').toLowerCase();
+        const rawTags = String(match[2] || '').trim();
+        if (!rawTags) continue;
+        last = {
+            rawTags,
+            isScene: tagKind === 'pic-bg',
+            isCg: tagKind === 'pic-cg',
+        };
     }
-    return lastTags;
+    return last;
+}
+
+export function extractLastPicTags(rawText) {
+    return extractLastPicTrigger(rawText)?.rawTags || '';
 }
 
 export function extractIllustIdFromInput(raw) {
@@ -283,9 +406,14 @@ export function getMessageElement(messageId) {
 export function hideRawPicTagInDom(mesEl) {
     const textEl = mesEl?.querySelector('.mes_text');
     if (!textEl) return;
-    textEl.querySelectorAll('pic').forEach((el) => el.remove());
+    textEl.querySelectorAll('pic, pic-bg, pic-cg').forEach((el) => {
+        if (el.childNodes.length > 0) {
+            el.before(...el.childNodes);
+        }
+        el.remove();
+    });
     if (textEl.innerHTML.includes('&lt;pic')) {
-        textEl.innerHTML = textEl.innerHTML.replace(/&lt;pic\s+tags\s*=[\s\S]*?\/?&gt;/gi, '');
+        textEl.innerHTML = textEl.innerHTML.replace(/&lt;pic(?:-bg|-cg)?\s+tags\s*=[\s\S]*?\/?&gt;/gi, '');
     }
 }
 
@@ -295,4 +423,16 @@ export function isArtistBlocked(userId) {
     return (getSettings().blockedUsers || []).some(
         (u) => (typeof u === 'object' && u ? String(u.id) : String(u)) === uid,
     );
+}
+
+export function getSlotKey(messageId, slotIndex = 0) {
+    return slotIndex > 0 ? `${messageId}:${slotIndex}` : messageId;
+}
+
+export function getSavedSlotIllust(message, slotIndex = 0) {
+    if (!message?.extra) return null;
+    if (Array.isArray(message.extra.pixiv_illusts) && message.extra.pixiv_illusts[slotIndex]) {
+        return message.extra.pixiv_illusts[slotIndex];
+    }
+    return slotIndex === 0 ? (message.extra.pixiv_illust || null) : null;
 }

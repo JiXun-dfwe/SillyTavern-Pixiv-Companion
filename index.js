@@ -26,8 +26,10 @@ import {
     getCharacterPrefixTags,
     messageHistoryMap,
     messageIllustMap,
+    runtimeFlags,
     syncExtensionPrompt,
 } from './src/state.js';
+import { stripWorldbookPixivTagsFromPrompt } from './src/worldbook.js';
 
 registerActionHandlers({
     searchTagInDrawer,
@@ -63,9 +65,20 @@ jQuery(async () => {
         loadIllustForMessage(messageId, false);
     });
 
+    eventSource.on(event_types.MESSAGE_UPDATED, (messageId) => {
+        loadIllustForMessage(messageId, false);
+    });
+
+    if (event_types.CHAT_COMPLETION_PROMPT_READY) {
+        eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, (generateData) => {
+            stripWorldbookPixivTagsFromPrompt(generateData);
+        });
+    }
+
     eventSource.on(event_types.CHAT_CHANGED, () => {
         messageIllustMap.clear();
         messageHistoryMap.clear();
+        runtimeFlags.lastWorldbookTags = '';
         const charInput = document.getElementById('pixiv-setting-char-tags');
         if (charInput) charInput.value = getCharacterPrefixTags();
         setTimeout(() => restoreAllMessagesInChat(), 80);

@@ -18,6 +18,7 @@ import {
     escapeHtml,
     extractIllustIdFromInput,
     galleryState,
+    getDrawerFilters,
     getSettings,
     isArtistBlocked,
     lightboxState,
@@ -111,14 +112,69 @@ export async function refreshBookmarkTags(forceReload = false, showFeedback = fa
 export function buildGalleryDrawer() {
     if (document.getElementById('pixiv-gallery-fab')) return;
 
+    const df = getDrawerFilters();
+    const dfQualityVal = df.qualityBoost ? df.qualityThreshold : 'off';
     const fabHtml = `<button id="pixiv-gallery-fab" type="button" class="pixiv-fab" title="打开 Pixiv"><svg class="pixiv-fab-icon" viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path fill="#ffffff" d="M12.2 4.2c4.4 0 7.3 2.5 7.3 6.2 0 3.9-3.1 6.4-7.4 6.4-1.3 0-2.5-.3-3.5-.8v4.3c0 .4.2.6.6.7l.7.1v.9H5.2v-.9l.7-.1c.4-.1.6-.3.6-.7V7.1c0-.4-.2-.6-.6-.7l-.7-.1V5.4c1.4-.4 4.1-1.2 7-1.2zm-.2 1.8c-1.3 0-2.4.2-3.4.5v7.9c.8.5 1.9.8 3.1.8 2.9 0 4.8-1.9 4.8-4.7 0-2.8-1.7-4.5-4.5-4.5z"/></svg></button>`;
     const drawerHtml = `
         <div id="pixiv-gallery-drawer" class="pixiv-drawer is-hidden">
             <div class="pixiv-drawer-top">
                 <span>Pixiv</span>
                 <div class="pixiv-auto-actions">
+                    <button id="pixiv-drawer-filter-toggle" type="button" class="pixiv-auto-btn" title="悬浮窗独立过滤设置（不影响插件自动配图配置）">筛选</button>
                     <button id="pixiv-drawer-refresh" type="button" class="pixiv-auto-btn">刷新</button>
                     <button id="pixiv-drawer-close" type="button" class="pixiv-auto-btn">关闭</button>
+                </div>
+            </div>
+            <div id="pixiv-drawer-filter-panel" class="pixiv-drawer-filter-panel is-hidden">
+                <div class="pixiv-df-grid">
+                    <div class="pixiv-df-field">
+                        <label for="pixiv-df-mode">内容分级</label>
+                        <select id="pixiv-df-mode" class="text_pole">
+                            <option value="safe" ${df.mode === 'safe' ? 'selected' : ''}>全年龄</option>
+                            <option value="all" ${df.mode === 'all' ? 'selected' : ''}>全部</option>
+                            <option value="r18" ${df.mode === 'r18' ? 'selected' : ''}>仅 R-18</option>
+                        </select>
+                    </div>
+                    <div class="pixiv-df-field">
+                        <label for="pixiv-df-order">搜索排序</label>
+                        <select id="pixiv-df-order" class="text_pole">
+                            <option value="date_d" ${df.order === 'date_d' ? 'selected' : ''}>最新投稿</option>
+                            <option value="popular_d" ${df.order === 'popular_d' ? 'selected' : ''}>按热门度</option>
+                        </select>
+                    </div>
+                    <div class="pixiv-df-field">
+                        <label for="pixiv-df-ai">AI 作品</label>
+                        <select id="pixiv-df-ai" class="text_pole">
+                            <option value="all" ${df.aiFilter === 'all' ? 'selected' : ''}>不过滤</option>
+                            <option value="hide_ai" ${df.aiFilter === 'hide_ai' ? 'selected' : ''}>屏蔽 AI</option>
+                            <option value="only_ai" ${df.aiFilter === 'only_ai' ? 'selected' : ''}>仅看 AI</option>
+                        </select>
+                    </div>
+                    <div class="pixiv-df-field">
+                        <label for="pixiv-df-quality">精品门槛</label>
+                        <select id="pixiv-df-quality" class="text_pole">
+                            <option value="off" ${dfQualityVal === 'off' ? 'selected' : ''}>不限</option>
+                            <option value="500users入り" ${dfQualityVal === '500users入り' ? 'selected' : ''}>500users入り</option>
+                            <option value="1000users入り" ${dfQualityVal === '1000users入り' ? 'selected' : ''}>1000users入り</option>
+                            <option value="5000users入り" ${dfQualityVal === '5000users入り' ? 'selected' : ''}>5000users入り</option>
+                            <option value="10000users入り" ${dfQualityVal === '10000users入り' ? 'selected' : ''}>10000users入り</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="pixiv-df-bottom">
+                    <div class="pixiv-df-likes">
+                        <label for="pixiv-df-min-likes">赞数≥</label>
+                        <input id="pixiv-df-min-likes" type="number" min="0" max="1000000" step="100" class="text_pole" value="${df.minLikes}" title="最低点赞数门槛，0 为不限" />
+                    </div>
+                    <label class="checkbox_label" title="屏蔽漫画类型作品">
+                        <input id="pixiv-df-hide-manga" type="checkbox" ${df.hideManga ? 'checked' : ''} />
+                        <span>屏蔽漫画</span>
+                    </label>
+                    <label class="checkbox_label" title="屏蔽动图类型作品">
+                        <input id="pixiv-df-hide-ugoira" type="checkbox" ${df.hideUgoira ? 'checked' : ''} />
+                        <span>屏蔽动图</span>
+                    </label>
+                    <button id="pixiv-df-reset" type="button" class="pixiv-auto-btn" title="恢复悬浮窗默认过滤条件">重置</button>
                 </div>
             </div>
             <div class="pixiv-drawer-tabs">
@@ -199,6 +255,101 @@ export function buildGalleryDrawer() {
 
     document.getElementById('pixiv-drawer-close')?.addEventListener('click', () => {
         drawer?.classList.add('is-hidden');
+    });
+
+    const dfPanel = document.getElementById('pixiv-drawer-filter-panel');
+    const dfToggleBtn = document.getElementById('pixiv-drawer-filter-toggle');
+    const syncDrawerFilterBadge = () => {
+        const curDf = getDrawerFilters();
+        const isCustom = curDf.mode !== 'safe'
+            || curDf.order !== 'date_d'
+            || curDf.aiFilter !== 'all'
+            || curDf.hideManga
+            || curDf.hideUgoira
+            || !curDf.qualityBoost
+            || curDf.qualityThreshold !== '1000users入り'
+            || Number(curDf.minLikes || 0) > 0;
+        dfToggleBtn?.classList.toggle('is-active', isCustom || !dfPanel?.classList.contains('is-hidden'));
+    };
+    const applyDrawerFilterChange = () => {
+        saveSettingsDebounced();
+        Object.keys(tabSnapshots).forEach((k) => {
+            tabSnapshots[k].items = [];
+        });
+        syncDrawerFilterBadge();
+        closeDrawerDetail();
+        loadGalleryPage(true);
+    };
+    syncDrawerFilterBadge();
+
+    dfToggleBtn?.addEventListener('click', () => {
+        dfPanel?.classList.toggle('is-hidden');
+        syncDrawerFilterBadge();
+    });
+
+    document.getElementById('pixiv-df-mode')?.addEventListener('change', (e) => {
+        getDrawerFilters().mode = e.target.value;
+        applyDrawerFilterChange();
+    });
+    document.getElementById('pixiv-df-order')?.addEventListener('change', (e) => {
+        getDrawerFilters().order = e.target.value;
+        applyDrawerFilterChange();
+    });
+    document.getElementById('pixiv-df-ai')?.addEventListener('change', (e) => {
+        getDrawerFilters().aiFilter = e.target.value;
+        applyDrawerFilterChange();
+    });
+    document.getElementById('pixiv-df-quality')?.addEventListener('change', (e) => {
+        const val = e.target.value;
+        const curDf = getDrawerFilters();
+        if (val === 'off') {
+            curDf.qualityBoost = false;
+        } else {
+            curDf.qualityBoost = true;
+            curDf.qualityThreshold = val;
+        }
+        applyDrawerFilterChange();
+    });
+    document.getElementById('pixiv-df-min-likes')?.addEventListener('change', (e) => {
+        const val = Math.max(0, Math.min(1000000, Math.floor(Number(e.target.value) || 0)));
+        e.target.value = String(val);
+        getDrawerFilters().minLikes = val;
+        applyDrawerFilterChange();
+    });
+    document.getElementById('pixiv-df-hide-manga')?.addEventListener('change', (e) => {
+        getDrawerFilters().hideManga = e.target.checked;
+        applyDrawerFilterChange();
+    });
+    document.getElementById('pixiv-df-hide-ugoira')?.addEventListener('change', (e) => {
+        getDrawerFilters().hideUgoira = e.target.checked;
+        applyDrawerFilterChange();
+    });
+    document.getElementById('pixiv-df-reset')?.addEventListener('click', () => {
+        const curDf = getDrawerFilters();
+        curDf.mode = 'safe';
+        curDf.order = 'date_d';
+        curDf.aiFilter = 'all';
+        curDf.hideManga = false;
+        curDf.hideUgoira = false;
+        curDf.qualityBoost = true;
+        curDf.qualityThreshold = '1000users入り';
+        curDf.minLikes = 0;
+
+        const modeEl = document.getElementById('pixiv-df-mode');
+        const orderEl = document.getElementById('pixiv-df-order');
+        const aiEl = document.getElementById('pixiv-df-ai');
+        const qualityEl = document.getElementById('pixiv-df-quality');
+        const likesEl = document.getElementById('pixiv-df-min-likes');
+        const mangaEl = document.getElementById('pixiv-df-hide-manga');
+        const ugoiraEl = document.getElementById('pixiv-df-hide-ugoira');
+        if (modeEl) modeEl.value = 'safe';
+        if (orderEl) orderEl.value = 'date_d';
+        if (aiEl) aiEl.value = 'all';
+        if (qualityEl) qualityEl.value = '1000users入り';
+        if (likesEl) likesEl.value = '0';
+        if (mangaEl) mangaEl.checked = false;
+        if (ugoiraEl) ugoiraEl.checked = false;
+        applyDrawerFilterChange();
     });
 
     document.getElementById('pixiv-drawer-refresh')?.addEventListener('click', () => {
@@ -396,6 +547,9 @@ export async function loadFollowingArtists(forceReload = false) {
     if (!select) return;
 
     if (!forceReload && galleryState.followingLoaded && galleryState.followingUsers.length > 0) {
+        if (getSettings().hideNoIllustArtists && galleryState.followingUsers.some((u) => typeof u.hasIllusts !== 'boolean')) {
+            await checkUsersHasIllusts(galleryState.followingUsers);
+        }
         renderFollowingArtistOptions();
         return;
     }
@@ -639,6 +793,36 @@ function setupDrawerDrag(drawer) {
     clampDrawerPosition(drawer);
 }
 
+function isMobileViewport() {
+    return window.innerWidth <= 1000 || Boolean(window.matchMedia?.('(pointer: coarse)')?.matches);
+}
+
+function clampFabPosition(fab) {
+    if (!fab) return;
+    const s = getSettings();
+    const mobile = isMobileViewport();
+    const x = mobile ? s.mobileFabX : s.fabX;
+    const y = mobile ? s.mobileFabY : s.fabY;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        fab.style.left = '';
+        fab.style.top = '';
+        fab.style.right = '';
+        fab.style.bottom = '';
+        return;
+    }
+    const vw = document.documentElement?.clientWidth || window.innerWidth;
+    const vh = document.documentElement?.clientHeight || window.innerHeight;
+    const w = fab.offsetWidth || 42;
+    const h = fab.offsetHeight || 42;
+    const margin = 12;
+    const maxLeft = Math.max(margin, vw - w - margin);
+    const maxTop = Math.max(margin, vh - h - margin);
+    fab.style.right = 'auto';
+    fab.style.bottom = 'auto';
+    fab.style.left = `${Math.min(maxLeft, Math.max(margin, x))}px`;
+    fab.style.top = `${Math.min(maxTop, Math.max(margin, y))}px`;
+}
+
 function setupFabDrag(fab) {
     if (!fab) return;
 
@@ -649,16 +833,7 @@ function setupFabDrag(fab) {
     let origLeft = 0;
     let origTop = 0;
 
-    const clampFab = () => {
-        const s = getSettings();
-        if (!Number.isFinite(s.fabX) || !Number.isFinite(s.fabY)) return;
-        const maxLeft = Math.max(0, window.innerWidth - fab.offsetWidth);
-        const maxTop = Math.max(0, window.innerHeight - fab.offsetHeight);
-        fab.style.right = 'auto';
-        fab.style.bottom = 'auto';
-        fab.style.left = `${Math.min(maxLeft, Math.max(0, s.fabX))}px`;
-        fab.style.top = `${Math.min(maxTop, Math.max(0, s.fabY))}px`;
-    };
+    const clampFab = () => clampFabPosition(fab);
 
     fab.addEventListener('pointerdown', (e) => {
         if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -678,8 +853,10 @@ function setupFabDrag(fab) {
         const dy = e.clientY - startY;
         if (!moved && Math.hypot(dx, dy) < 6) return;
         moved = true;
-        const maxLeft = Math.max(0, window.innerWidth - fab.offsetWidth);
-        const maxTop = Math.max(0, window.innerHeight - fab.offsetHeight);
+        const w = fab.offsetWidth || 42;
+        const h = fab.offsetHeight || 42;
+        const maxLeft = Math.max(0, window.innerWidth - w);
+        const maxTop = Math.max(0, window.innerHeight - h);
         fab.style.right = 'auto';
         fab.style.bottom = 'auto';
         fab.style.left = `${Math.min(maxLeft, Math.max(0, origLeft + dx))}px`;
@@ -691,8 +868,15 @@ function setupFabDrag(fab) {
         dragging = false;
         if (!moved) return;
         const s = getSettings();
-        s.fabX = parseFloat(fab.style.left);
-        s.fabY = parseFloat(fab.style.top);
+        const nextX = parseFloat(fab.style.left);
+        const nextY = parseFloat(fab.style.top);
+        if (isMobileViewport()) {
+            s.mobileFabX = nextX;
+            s.mobileFabY = nextY;
+        } else {
+            s.fabX = nextX;
+            s.fabY = nextY;
+        }
         saveSettingsDebounced();
     };
     fab.addEventListener('pointerup', endDrag);
@@ -713,7 +897,9 @@ function setupFabDrag(fab) {
 export function applyFabVisibility() {
     const fab = document.getElementById('pixiv-gallery-fab');
     if (!fab) return;
-    fab.classList.toggle('is-hidden', !getSettings().showFab);
+    const show = Boolean(getSettings().showFab);
+    fab.classList.toggle('is-hidden', !show);
+    if (show) clampFabPosition(fab);
 }
 
 export function syncDrawerTabButtons() {
@@ -787,7 +973,7 @@ export async function loadGalleryPage(reset = false) {
 
     galleryState.loading = true;
     try {
-        const s = getSettings();
+        const df = getDrawerFilters();
         let url = '';
         let usedWord = '';
 
@@ -806,7 +992,11 @@ export async function loadGalleryPage(reset = false) {
             if (!uResp.ok || !uData?.ok) {
                 throw new Error(uData?.error || `HTTP ${uResp.status}`);
             }
-            const newUsers = Array.isArray(uData.users) ? uData.users : [];
+            let newUsers = Array.isArray(uData.users) ? uData.users : [];
+            if (getSettings().hideNoIllustArtists && newUsers.length > 0) {
+                await checkUsersHasIllusts(newUsers);
+                newUsers = newUsers.filter((u) => u.hasIllusts !== false);
+            }
             if (reset) {
                 galleryState.userResults = newUsers;
             } else {
@@ -833,17 +1023,17 @@ export async function loadGalleryPage(reset = false) {
                 grid.innerHTML = '<div class="pixiv-auto-status" style="grid-column:1/-1;">请先选择一位画师</div>';
                 return;
             }
-            url = `${API_BASE}/artist/${encodeURIComponent(galleryState.artistId)}/illusts?mode=${encodeURIComponent(s.mode)}&p=${galleryState.page}`;
+            url = `${API_BASE}/artist/${encodeURIComponent(galleryState.artistId)}/illusts?mode=${encodeURIComponent(df.mode)}&p=${galleryState.page}`;
         } else if (galleryState.tab === 'recommend') {
             if (!galleryState.recommendId) return;
-            url = `${API_BASE}/illust/${encodeURIComponent(galleryState.recommendId)}/recommend?mode=${encodeURIComponent(s.mode)}&limit=24`;
+            url = `${API_BASE}/illust/${encodeURIComponent(galleryState.recommendId)}/recommend?mode=${encodeURIComponent(df.mode)}&limit=24`;
         } else if (galleryState.tab === 'bookmarks') {
-            url = `${API_BASE}/bookmarks?tag=&mode=${encodeURIComponent(s.mode)}&p=${galleryState.page}`;
+            url = `${API_BASE}/bookmarks?tag=&mode=${encodeURIComponent(df.mode)}&p=${galleryState.page}`;
         } else if (galleryState.tab === 'discovery') {
-            url = `${API_BASE}/discovery?mode=${encodeURIComponent(s.mode)}&limit=48`;
+            url = `${API_BASE}/discovery?mode=${encodeURIComponent(df.mode)}&limit=48`;
         } else if (galleryState.tab === 'ranking') {
             const baseRank = galleryState.rankingMode || 'daily';
-            const rankMode = s.mode === 'r18' && (baseRank === 'daily' || baseRank === 'weekly')
+            const rankMode = df.mode === 'r18' && (baseRank === 'daily' || baseRank === 'weekly')
                 ? `${baseRank}_r18`
                 : baseRank;
             url = `${API_BASE}/ranking?mode=${encodeURIComponent(rankMode)}&p=${galleryState.page}`;
@@ -854,10 +1044,10 @@ export async function loadGalleryPage(reset = false) {
             usedWord = normalizeSearchWord(rawKw) || '女の子';
             const qs = new URLSearchParams({
                 word: usedWord,
-                mode: s.mode,
-                order: s.order,
-                quality: s.qualityBoost ? '1' : '0',
-                quality_tag: s.qualityThreshold || '1000users入り',
+                mode: df.mode,
+                order: df.order,
+                quality: df.qualityBoost ? '1' : '0',
+                quality_tag: df.qualityThreshold || '1000users入り',
                 p: String(galleryState.page),
             });
             url = `${API_BASE}/search?${qs.toString()}`;
@@ -869,7 +1059,7 @@ export async function loadGalleryPage(reset = false) {
             throw new Error(data?.error || `HTTP ${resp.status}`);
         }
 
-        const newItems = await filterItemsWithMinLikes(Array.isArray(data.items) ? data.items : []);
+        const newItems = await filterItemsWithMinLikes(Array.isArray(data.items) ? data.items : [], { filterConfig: df });
         if (reset) {
             galleryState.items = newItems;
         } else {

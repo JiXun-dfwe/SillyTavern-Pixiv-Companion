@@ -1,12 +1,16 @@
 import { getRequestHeaders, saveSettingsDebounced } from '../../../../../script.js';
 import {
     API_BASE,
+    CG_BOOST_TAGS,
+    CG_EXCLUDE_TAGS,
     escapeHtml,
     galleryState,
     getSettings,
     poolCache,
     proxyImg,
     runtimeFlags,
+    SCENE_BOOST_TAGS,
+    SCENE_EXCLUDE_TAGS,
 } from './state.js';
 
 export async function fetchJsonSafe(url, options = {}) {
@@ -27,8 +31,11 @@ export async function fetchJsonSafe(url, options = {}) {
     return data;
 }
 
-export function filterBlockedItems(items) {
+export function filterBlockedItems(items, options = {}) {
     const s = getSettings();
+    const fc = options.filterConfig || s;
+    const isScene = Boolean(options.isScene && s.scenePurify);
+    const isCg = Boolean(options.isCg);
     const blockedTagSet = new Set(
         s.blockedTags
             .split(/[,，\s]+/)
@@ -39,20 +46,20 @@ export function filterBlockedItems(items) {
         s.blockedUsers.map((u) => (typeof u === 'object' && u ? String(u.id) : String(u))),
     );
 
-    return items.filter((item) => {
+    const baseFiltered = items.filter((item) => {
         if (item.userId && blockedUserSet.has(String(item.userId))) {
             return false;
         }
-        if (s.aiFilter === 'hide_ai' && Number(item.aiType) === 2) {
+        if (fc.aiFilter === 'hide_ai' && Number(item.aiType) === 2) {
             return false;
         }
-        if (s.aiFilter === 'only_ai' && Number(item.aiType) !== 2) {
+        if (fc.aiFilter === 'only_ai' && Number(item.aiType) !== 2) {
             return false;
         }
-        if (s.hideManga && Number(item.illustType) === 1) {
+        if (fc.hideManga && Number(item.illustType) === 1) {
             return false;
         }
-        if (s.hideUgoira && Number(item.illustType) === 2) {
+        if (fc.hideUgoira && Number(item.illustType) === 2) {
             return false;
         }
         if (blockedTagSet.size > 0 && Array.isArray(item.tags)) {
@@ -64,11 +71,59 @@ export function filterBlockedItems(items) {
         }
         return true;
     });
+
+    let result = baseFiltered;
+    if (isScene && result.length) {
+        const scenePurified = result.filter((item) => {
+            if (!Array.isArray(item.tags)) return true;
+            for (const tag of item.tags) {
+                if (SCENE_EXCLUDE_TAGS.has(String(tag).toLowerCase())) {
+                    return false;
+                }
+            }
+            return true;
+        });
+        if (scenePurified.length > 0) result = scenePurified;
+    }
+
+    if (isCg && result.length) {
+        const cgPurified = result.filter((item) => {
+            if (!Array.isArray(item.tags)) return true;
+            for (const tag of item.tags) {
+                if (CG_EXCLUDE_TAGS.has(String(tag).toLowerCase())) {
+                    return false;
+                }
+            }
+            return true;
+        });
+        if (cgPurified.length > 0) result = cgPurified;
+    }
+
+    return result;
 }
 
-export async function filterItemsWithMinLikes(items) {
-    const filtered = filterBlockedItems(items);
-    const minLikes = Number(getSettings().minLikes || 0);
+function sortPoolItems(items, { isScene = false, isCg = false } = {}) {
+    if (!isScene && !isCg) {
+        return [...items].sort(() => Math.random() - 0.5);
+    }
+    const boostList = isScene ? SCENE_BOOST_TAGS : CG_BOOST_TAGS;
+    const boosted = [];
+    const normal = [];
+    for (const item of items) {
+        const tags = Array.isArray(item.tags) ? item.tags.map((t) => String(t)) : [];
+        const hasBoostTag = tags.some((t) => boostList.some((bt) => t.includes(bt)));
+        if (hasBoostTag) boosted.push(item);
+        else normal.push(item);
+    }
+    boosted.sort(() => Math.random() - 0.5);
+    normal.sort(() => Math.random() - 0.5);
+    return [...boosted, ...normal];
+}
+
+export async function filterItemsWithMinLikes(items, options = {}) {
+    const filtered = filterBlockedItems(items, options);
+    const fc = options.filterConfig || getSettings();
+    const minLikes = Number(fc.minLikes || 0);
     if (minLikes <= 0 || !filtered.length) {
         return filtered;
     }
@@ -314,15 +369,19 @@ export async function ensureFollowedUserIdSet(forceRefresh = false) {
     return ids;
 }
 
-export async function fetchPoolForTags(word) {
+export async function fetchPoolForTags(word, options = {}) {
     const s = getSettings();
+    const isScene = Boolean(options.isScene && s.scenePurify);
+    const isCg = Boolean(options.isCg);
+    const activeMode = options.forceMode || (isCg && s.cgForceR18 ? 'r18' : s.mode);
+    const searchMode = s.searchMode || 's_tag';
     const cacheKey = s.onlyBookmarks
-        ? `only_bookmarks|${s.mode}|${s.aiFilter}|${s.hideManga ? 1 : 0}|${s.hideUgoira ? 1 : 0}`
+        ? `only_bookmarks|${activeMode}|${s.aiFilter}|${s.hideManga ? 1 : 0}|${s.hideUgoira ? 1 : 0}|${isScene ? 1 : 0}|${isCg ? 1 : 0}`
         : (s.onlyDiscovery
-            ? `only_discovery|${s.mode}|${s.aiFilter}|${s.hideManga ? 1 : 0}|${s.hideUgoira ? 1 : 0}`
+            ? `only_discovery|${activeMode}|${s.aiFilter}|${s.hideManga ? 1 : 0}|${s.hideUgoira ? 1 : 0}|${isScene ? 1 : 0}|${isCg ? 1 : 0}`
             : (s.onlyFollowedArtists && s.onlyFollowedArtistsRandom
-                ? `followed_random|${s.mode}|${s.aiFilter}|${s.hideManga ? 1 : 0}|${s.hideUgoira ? 1 : 0}`
-                : `${word}|${s.mode}|${s.order}|${s.qualityBoost ? s.qualityThreshold : '0'}|${s.aiFilter}|${s.hideManga ? 1 : 0}|${s.hideUgoira ? 1 : 0}|${s.onlyFollowedArtists ? 1 : 0}`));
+                ? `followed_random|${activeMode}|${s.aiFilter}|${s.hideManga ? 1 : 0}|${s.hideUgoira ? 1 : 0}|${isScene ? 1 : 0}|${isCg ? 1 : 0}`
+                : `${word}|${activeMode}|${s.order}|${searchMode}|${s.qualityBoost ? s.qualityThreshold : '0'}|${s.aiFilter}|${s.hideManga ? 1 : 0}|${s.hideUgoira ? 1 : 0}|${s.onlyFollowedArtists ? 1 : 0}|${isScene ? 1 : 0}|${isCg ? 1 : 0}`));
     const cached = poolCache.get(cacheKey);
     if (cached && cached.items.length > 0) {
         return cached;
@@ -500,10 +559,22 @@ export async function fetchPoolForTags(word) {
         return entry;
     }
 
+    let queryWord = word;
+    if (isScene && searchMode !== 's_tag_full') {
+        const hasSceneToken = /(風景|背景|誰もいない|夜景|自然)/.test(queryWord);
+        const hasExclude = /-1girl|-1boy|-女の子/.test(queryWord);
+        if (!hasSceneToken) queryWord = `${queryWord} 風景`;
+        if (!hasExclude) queryWord = `${queryWord} -1girl -1boy -女の子 -男の子`;
+    } else if (isCg && searchMode !== 's_tag_full') {
+        const hasCgExclude = /-立ち絵|-落書き|-漫画|-4コマ/.test(queryWord);
+        if (!hasCgExclude) queryWord = `${queryWord} -立ち絵 -落書き -漫画 -4コマ`;
+    }
+
     const qs = new URLSearchParams({
-        word,
-        mode: s.mode,
+        word: queryWord,
+        mode: activeMode,
         order: s.order,
+        s_mode: searchMode,
         quality: s.qualityBoost ? '1' : '0',
         quality_tag: s.qualityThreshold || '1000users入り',
         p: '1',
@@ -514,8 +585,8 @@ export async function fetchPoolForTags(word) {
         throw new Error(data?.error || `HTTP ${resp.status}`);
     }
 
-    const filtered = filterBlockedItems(Array.isArray(data.items) ? data.items : []);
-    const shuffled = [...filtered].sort(() => Math.random() - 0.5);
+    const filtered = filterBlockedItems(Array.isArray(data.items) ? data.items : [], { isScene, isCg });
+    const shuffled = sortPoolItems(filtered, { isScene, isCg });
     const entry = { items: shuffled, index: 0 };
     poolCache.set(cacheKey, entry);
     return entry;

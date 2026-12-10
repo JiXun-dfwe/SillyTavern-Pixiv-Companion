@@ -1,3 +1,4 @@
+import { saveChatConditional } from '../../../../../script.js';
 import {
     feedIllustToChat,
     saveIllustToCharacterGallery,
@@ -14,15 +15,23 @@ import { openLightbox } from './lightbox.js';
 import {
     escapeHtml,
     extractLastPicTags,
+    extractLastPicTrigger,
     getCharacterPrefixTags,
     getMessageElement,
+    getSavedSlotIllust,
     getSettings,
+    getSlotKey,
     hideRawPicTagInDom,
     messageHistoryMap,
     messageIllustMap,
     normalizeSearchWord,
+    PIC_TAG_REGEX,
     proxyImg,
+    runtimeFlags,
 } from './state.js';
+import { scanParagraphsWithWorldbook } from './worldbook.js';
+
+const inflightMessageLoads = new Set();
 
 let handlers = {
     syncFollowTabWord: null,
@@ -33,10 +42,143 @@ export function registerCardHandlers(nextHandlers = {}) {
     handlers = { ...handlers, ...nextHandlers };
 }
 
-function ensureCardContainer(mesEl, messageId) {
+function getMessageTextBlocks(mesEl) {
+    const mesText = mesEl?.querySelector('.mes_text');
+    if (!mesText) return [];
+    return Array.from(mesText.children).filter(
+        (el) => !el.classList?.contains('pixiv-auto-card')
+            && /^(P|BLOCKQUOTE|PRE|UL|OL|H[1-6]|HR|DIV)$/i.test(el.tagName),
+    );
+}
+
+function normalizeAnchorText(str) {
+    return String(str || '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/[*_`~>#\-\[\]()]/g, ' ')
+        .replace(/\s+/g, '')
+        .trim();
+}
+
+function extractPicTriggersForMessage(message, mesEl, maxCount = 8) {
+    const rawMes = String(message?.mes || '');
+    const blocks = getMessageTextBlocks(mesEl);
+    if (!rawMes) return [];
+
+    const parsed = [];
+    PIC_TAG_REGEX.lastIndex = 0;
+    let match;
+    let prevEnd = 0;
+    while ((match = PIC_TAG_REGEX.exec(rawMes)) !== null) {
+        const tagKind = String(match[1] || 'pic').toLowerCase();
+        const rawTags = String(match[2] || '').trim();
+        if (!rawTags) continue;
+
+        const beforeSlice = rawMes.slice(prevEnd, match.index);
+        const beforeLines = beforeSlice
+            .split(/\r?\n/)
+            .map((l) => normalizeAnchorText(l))
+            .filter(Boolean);
+        const anchor = beforeLines.length ? beforeLines[beforeLines.length - 1] : '';
+
+        parsed.push({
+            rawTags,
+            isScene: tagKind === 'pic-bg',
+            isCg: tagKind === 'pic-cg',
+            anchor,
+            posRatio: rawMes.length > 0 ? (match.index / rawMes.length) : 0,
+        });
+        prevEnd = match.index + match[0].length;
+        if (parsed.length >= maxCount) break;
+    }
+
+    if (!parsed.length) return [];
+    if (!blocks.length) {
+        return parsed.map((p) => ({
+            rawTags: p.rawTags,
+            isScene: p.isScene,
+            isCg: p.isCg,
+            blockIndex: null,
+        }));
+    }
+
+    const blockNormTexts = blocks.map((el) => normalizeAnchorText(el.textContent));
+    let minSearchIdx = 0;
+    return parsed.map((p, idx) => {
+        let matchedIdx = -1;
+        if (p.anchor) {
+            const needle = p.anchor.slice(-16);
+            const headNeedle = p.anchor.slice(0, 16);
+            for (let b = minSearchIdx; b < blockNormTexts.length; b++) {
+                const hay = blockNormTexts[b];
+                if (!hay) continue;
+                if ((needle && hay.includes(needle)) || (headNeedle && hay.includes(headNeedle))) {
+                    matchedIdx = b;
+                    break;
+                }
+            }
+        }
+        if (matchedIdx < 0) {
+            const approx = Math.round(p.posRatio * (blocks.length - 1));
+            matchedIdx = Math.max(minSearchIdx, Math.min(blocks.length - 1, approx));
+            if (parsed.length > 1 && idx < blocks.length) {
+                matchedIdx = Math.max(minSearchIdx, Math.min(blocks.length - 1, matchedIdx));
+            }
+        }
+        minSearchIdx = Math.min(blocks.length - 1, matchedIdx + 1);
+        return {
+            rawTags: p.rawTags,
+            isScene: p.isScene,
+            isCg: p.isCg,
+            blockIndex: matchedIdx,
+        };
+    });
+}
+
+function computeAutoMiddleBlockIndex(mesEl) {
+    const blocks = getMessageTextBlocks(mesEl);
+    if (blocks.length < 2) return null;
+    const totalLen = blocks.reduce((acc, el) => acc + String(el.textContent || '').trim().length, 0);
+    if (totalLen < 120) return null;
+
+    for (let i = 0; i < blocks.length - 1; i++) {
+        if (blocks[i].tagName === 'HR' || blocks[i].querySelector('hr')) {
+            return i;
+        }
+    }
+
+    let accLen = 0;
+    const targetLen = totalLen * 0.45;
+    for (let i = 0; i < blocks.length - 1; i++) {
+        accLen += String(blocks[i].textContent || '').trim().length;
+        if (accLen >= targetLen) {
+            return i;
+        }
+    }
+    return Math.max(0, Math.floor((blocks.length - 1) / 2));
+}
+
+function placeCardElement(mesEl, card, insertAfterBlockIndex = null) {
+    const block = mesEl?.querySelector('.mes_block');
+    if (!block || !card) return;
+    if (Number.isInteger(insertAfterBlockIndex) && insertAfterBlockIndex >= 0) {
+        const blocks = getMessageTextBlocks(mesEl);
+        if (blocks[insertAfterBlockIndex]) {
+            blocks[insertAfterBlockIndex].after(card);
+            card.classList.add('is-inline');
+            return;
+        }
+    }
+    block.appendChild(card);
+    card.classList.remove('is-inline');
+}
+
+function ensureCardContainer(mesEl, messageId, slotIndex = 0, insertAfterBlockIndex = null) {
     const block = mesEl?.querySelector('.mes_block');
     if (!block) return null;
-    let card = block.querySelector(`.pixiv-auto-card[data-mesid="${messageId}"]`);
+    let card = block.querySelector(`.pixiv-auto-card[data-mesid="${messageId}"][data-slot="${slotIndex}"]`);
+    if (!card && slotIndex === 0) {
+        card = block.querySelector(`.pixiv-auto-card[data-mesid="${messageId}"]:not([data-slot])`);
+    }
     if (!card) {
         card = document.createElement('div');
         card.className = 'pixiv-auto-card';
@@ -44,8 +186,9 @@ function ensureCardContainer(mesEl, messageId) {
             card.classList.add('is-collapsed');
         }
         card.dataset.mesid = String(messageId);
-        block.appendChild(card);
+        card.dataset.slot = String(slotIndex);
     }
+    placeCardElement(mesEl, card, insertAfterBlockIndex);
     return card;
 }
 
@@ -124,7 +267,8 @@ export function renderCardIllust(card, word, illust) {
         card.classList.toggle('is-collapsed', !s.defaultExpandCard);
     }
     const mesId = Number(card.dataset.mesid);
-    const hist = messageHistoryMap.get(mesId);
+    const slotIndex = Number(card.dataset.slot || 0);
+    const hist = messageHistoryMap.get(getSlotKey(mesId, slotIndex));
     const canGoPrev = Boolean(hist && hist.index > 0);
     const rawImgUrl = illust.urls?.small || illust.urls?.regular || illust.urls?.thumb || '';
     const imgSrc = proxyImg(rawImgUrl);
@@ -164,13 +308,13 @@ export function renderCardIllust(card, word, illust) {
             </div>
         </div>
         <div class="pixiv-card-more-bar ${actionsExpanded ? '' : 'is-hidden'}">
-            <button type="button" class="pixiv-auto-btn" data-action="prev-group" title="上一组作品" ${!canGoPrev ? 'disabled' : ''}>上一组</button>
+            <button type="button" class="pixiv-mini-btn" data-action="edit-tags" title="修改搜图 Tag"><i class="fa-solid fa-tags"></i></button>
+            <button type="button" class="pixiv-mini-btn" data-action="feed" title="喂图：将当前图片附加到聊天输入框"><i class="fa-solid fa-paperclip"></i></button>
+            <button type="button" class="pixiv-mini-btn" data-action="save-gallery" title="存图库：保存当前图片到角色图库"><i class="fa-solid fa-folder-plus"></i></button>
+            <button type="button" class="pixiv-mini-btn" data-action="prev-group" title="上一组作品" ${!canGoPrev ? 'disabled' : ''}><i class="fa-solid fa-angles-left"></i></button>
             <button type="button" class="pixiv-mini-btn" data-action="prev-illust" title="上一张" ${!canGoPrev && savedPage <= 0 ? 'disabled' : ''}><i class="fa-solid fa-chevron-left"></i></button>
             <button type="button" class="pixiv-mini-btn" data-action="reroll" title="下一张"><i class="fa-solid fa-chevron-right"></i></button>
-            <button type="button" class="pixiv-auto-btn" data-action="next-group" title="下一组作品">下一组</button>
-            <button type="button" class="pixiv-auto-btn" data-action="feed" title="将当前图片附加到聊天输入框">喂图</button>
-            <button type="button" class="pixiv-auto-btn" data-action="save-gallery" title="保存当前图片到角色图库">存图库</button>
-            <button type="button" class="pixiv-mini-btn" data-action="edit-tags" title="修改搜图 Tag"><i class="fa-solid fa-tags"></i></button>
+            <button type="button" class="pixiv-mini-btn" data-action="next-group" title="下一组作品"><i class="fa-solid fa-angles-right"></i></button>
         </div>
         <div class="pixiv-card-tag-editor is-hidden">
             <input type="text" class="text_pole" value="${escapeHtml(word)}" placeholder="输入搜图 Tag（空格或逗号分隔）" />
@@ -191,7 +335,7 @@ export function renderCardIllust(card, word, illust) {
             const retries = Number(card.dataset.errRetry || 0);
             if (retries < 2) {
                 card.dataset.errRetry = String(retries + 1);
-                loadIllustForMessage(Number(card.dataset.mesid), true);
+                loadIllustForMessage(Number(card.dataset.mesid), true, null, Number(card.dataset.slot || 0));
             }
         }, { once: true });
         if (isUgoira) {
@@ -204,6 +348,7 @@ export function renderCardIllust(card, word, illust) {
 
 function bindCardActions(card, illust) {
     const mesId = Number(card.dataset.mesid);
+    const slotIndex = Number(card.dataset.slot || 0);
 
     card.querySelectorAll('[data-action="hide"]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -212,12 +357,12 @@ function bindCardActions(card, illust) {
                 card.dataset.userExpanded = '1';
                 card.classList.remove('is-collapsed');
                 const ctx = window.SillyTavern?.getContext?.();
-                const msg = ctx?.chat?.[mesId];
-                if (msg?.extra?.pixiv_illust) {
-                    msg.extra.pixiv_illust.isCollapsed = false;
-                    ctx.saveChatConditional?.();
+                const savedObj = getSavedSlotIllust(ctx?.chat?.[mesId], slotIndex);
+                if (savedObj) {
+                    savedObj.isCollapsed = false;
+                    saveChatConditional();
                 }
-                loadIllustForMessage(mesId, false);
+                loadIllustForMessage(mesId, false, null, slotIndex);
                 return;
             }
             card.classList.toggle('is-collapsed');
@@ -227,10 +372,10 @@ function bindCardActions(card, illust) {
                 illust.isCollapsed = isCollapsed;
             }
             const ctx = window.SillyTavern?.getContext?.();
-            const msg = ctx?.chat?.[mesId];
-            if (msg?.extra?.pixiv_illust) {
-                msg.extra.pixiv_illust.isCollapsed = isCollapsed;
-                ctx.saveChatConditional?.();
+            const savedObj = getSavedSlotIllust(ctx?.chat?.[mesId], slotIndex);
+            if (savedObj) {
+                savedObj.isCollapsed = isCollapsed;
+                saveChatConditional();
             }
             const cardImg = card.querySelector('.pixiv-auto-media img');
             cardImg?._ugoiraController?.resumeIfReady?.();
@@ -253,11 +398,11 @@ function bindCardActions(card, illust) {
     });
 
     card.querySelector('[data-action="prev-group"]')?.addEventListener('click', () => {
-        stepMessageHistory(mesId, -1);
+        stepMessageHistory(mesId, -1, slotIndex);
     });
 
     card.querySelector('[data-action="next-group"]')?.addEventListener('click', () => {
-        loadIllustForMessage(mesId, true);
+        loadIllustForMessage(mesId, true, null, slotIndex);
     });
 
     card.querySelector('[data-action="feed"]')?.addEventListener('click', async () => {
@@ -284,7 +429,7 @@ function bindCardActions(card, illust) {
             if (switchPageFn && await switchPageFn(1, true)) {
                 return;
             }
-            loadIllustForMessage(mesId, true);
+            loadIllustForMessage(mesId, true, null, slotIndex);
         });
     });
 
@@ -292,7 +437,7 @@ function bindCardActions(card, illust) {
         if (switchPageFn && await switchPageFn(-1, true)) {
             return;
         }
-        stepMessageHistory(mesId, -1);
+        stepMessageHistory(mesId, -1, slotIndex);
     });
 
     const editorEl = card.querySelector('.pixiv-card-tag-editor');
@@ -310,7 +455,7 @@ function bindCardActions(card, illust) {
         const val = editorInput?.value.trim() || '';
         if (!val) return;
         editorEl?.classList.add('is-hidden');
-        loadIllustForMessage(mesId, true, val);
+        loadIllustForMessage(mesId, true, val, slotIndex);
     };
 
     card.querySelector('[data-action="apply-tags"]')?.addEventListener('click', submitCustomTags);
@@ -368,19 +513,21 @@ function bindCardActions(card, illust) {
     card._syncPageFromLightbox = null;
     if (illust && Number(illust.pageCount || 1) > 1) {
         const pageNumEl = card.querySelector('.pixiv-page-num');
-        const applyPageToCard = (targetPage, totalPagesCount) => {
+        const applyPageToCard = (targetPage, totalPagesCount, { skipImgLoad = false } = {}) => {
             currentPage = targetPage;
-            const nextUrl = pagesData?.[currentPage]?.small || pagesData?.[currentPage]?.regular;
-            if (nextUrl && imgEl) {
-                imgEl.addEventListener('load', () => fitImageToPixels(imgEl), { once: true });
-                imgEl.src = proxyImg(nextUrl);
-            }
-            if (pagesData && pagesData.length > 1) {
-                const prePage = pagesData[(currentPage + 1) % pagesData.length];
-                const preUrl = prePage?.small || prePage?.regular;
-                if (preUrl) {
-                    const pre = new Image();
-                    pre.src = proxyImg(preUrl);
+            if (!skipImgLoad) {
+                const nextUrl = pagesData?.[currentPage]?.small || pagesData?.[currentPage]?.regular;
+                if (nextUrl && imgEl) {
+                    imgEl.addEventListener('load', () => fitImageToPixels(imgEl), { once: true });
+                    imgEl.src = proxyImg(nextUrl);
+                }
+                if (pagesData && pagesData.length > 1) {
+                    const prePage = pagesData[(currentPage + 1) % pagesData.length];
+                    const preUrl = prePage?.small || prePage?.regular;
+                    if (preUrl) {
+                        const pre = new Image();
+                        pre.src = proxyImg(preUrl);
+                    }
                 }
             }
             if (pageNumEl && totalPagesCount > 0) {
@@ -388,19 +535,19 @@ function bindCardActions(card, illust) {
             }
             const prevBtn = card.querySelector('[data-action="prev-illust"]');
             if (prevBtn) {
-                const histNow = messageHistoryMap.get(mesId);
+                const histNow = messageHistoryMap.get(getSlotKey(mesId, slotIndex));
                 prevBtn.disabled = !(histNow && histNow.index > 0) && currentPage <= 0;
             }
         };
 
-        card._syncPageFromLightbox = (targetPage, lbPages) => {
+        card._syncPageFromLightbox = (targetPage, lbPages, options = {}) => {
             if (Array.isArray(lbPages) && lbPages.length) {
                 pagesData = lbPages;
             }
             const total = pagesData?.length || Number(illust.pageCount || 1);
             const clamped = Math.max(0, Math.min(total - 1, Number(targetPage) || 0));
             illust.currentPage = clamped;
-            applyPageToCard(clamped, total);
+            applyPageToCard(clamped, total, { skipImgLoad: Boolean(options?.skipImgLoad) });
         };
 
         switchPageFn = async (delta, stopAtEdge = false) => {
@@ -417,10 +564,10 @@ function bindCardActions(card, illust) {
             if (illust) {
                 illust.currentPage = currentPage;
                 const ctx = window.SillyTavern?.getContext?.();
-                const msg = ctx?.chat?.[mesId];
-                if (msg?.extra?.pixiv_illust && String(msg.extra.pixiv_illust.id) === String(illust.id)) {
-                    msg.extra.pixiv_illust.currentPage = currentPage;
-                    ctx.saveChatConditional?.();
+                const savedObj = getSavedSlotIllust(ctx?.chat?.[mesId], slotIndex);
+                if (savedObj && String(savedObj.id) === String(illust.id)) {
+                    savedObj.currentPage = currentPage;
+                    saveChatConditional();
                 }
             }
             return true;
@@ -433,7 +580,7 @@ function bindCardActions(card, illust) {
             return;
         }
         if (!illust) return;
-        openLightbox(illust, null, -1, currentPage, pagesData, mesId);
+        openLightbox(illust, null, -1, currentPage, pagesData, mesId, slotIndex);
     });
 
     if (media && illust) {
@@ -455,22 +602,36 @@ function bindCardActions(card, illust) {
                 return;
             }
             if (delta > 0) {
-                loadIllustForMessage(mesId, true);
+                loadIllustForMessage(mesId, true, null, slotIndex);
             } else {
-                stepMessageHistory(mesId, -1);
+                stepMessageHistory(mesId, -1, slotIndex);
             }
         }, { passive: true });
     }
 }
 
-export function persistIllustToMessage(ctx, messageId, word, detail, customWord = '') {
+export function persistIllustToMessage(ctx, messageId, word, detail, customWord = '', slotIndex = 0, extraMeta = {}) {
     const message = ctx?.chat?.[messageId];
     if (!message) return;
     if (!message.extra) message.extra = {};
+    const prevSaved = getSavedSlotIllust(message, slotIndex);
     const persistedCollapsed = typeof detail.isCollapsed === 'boolean'
         ? detail.isCollapsed
-        : (typeof message.extra.pixiv_illust?.isCollapsed === 'boolean' ? message.extra.pixiv_illust.isCollapsed : undefined);
-    message.extra.pixiv_illust = {
+        : (typeof prevSaved?.isCollapsed === 'boolean' ? prevSaved.isCollapsed : undefined);
+    const insertAfterBlockIndex = extraMeta.insertAfterBlockIndex !== undefined
+        ? extraMeta.insertAfterBlockIndex
+        : (typeof detail.insertAfterBlockIndex === 'number' || detail.insertAfterBlockIndex === null
+            ? detail.insertAfterBlockIndex
+            : prevSaved?.insertAfterBlockIndex);
+    const isScene = typeof extraMeta.isScene === 'boolean'
+        ? extraMeta.isScene
+        : (typeof detail.isScene === 'boolean' ? detail.isScene : Boolean(prevSaved?.isScene));
+    const isCg = typeof extraMeta.isCg === 'boolean'
+        ? extraMeta.isCg
+        : (typeof detail.isCg === 'boolean' ? detail.isCg : Boolean(prevSaved?.isCg));
+    const forceMode = extraMeta.forceMode || detail.forceMode || prevSaved?.forceMode || '';
+
+    const record = {
         word,
         customWord: customWord || '',
         id: detail.id,
@@ -485,21 +646,39 @@ export function persistIllustToMessage(ctx, messageId, word, detail, customWord 
         isLiked: Boolean(detail.isBookmarked || detail.isLiked),
         isBookmarked: Boolean(detail.isBookmarked || detail.isLiked),
         bookmarkId: detail.bookmarkId || '',
+        isScene,
+        ...(isCg ? { isCg: true } : {}),
+        ...(forceMode ? { forceMode } : {}),
+        ...(insertAfterBlockIndex !== undefined ? { insertAfterBlockIndex } : {}),
         ...(typeof persistedCollapsed === 'boolean' ? { isCollapsed: persistedCollapsed } : {}),
     };
+
+    if (slotIndex > 0 || Array.isArray(message.extra.pixiv_illusts)) {
+        if (!Array.isArray(message.extra.pixiv_illusts)) {
+            message.extra.pixiv_illusts = message.extra.pixiv_illust ? [message.extra.pixiv_illust] : [];
+        }
+        message.extra.pixiv_illusts[slotIndex] = record;
+        if (slotIndex === 0 || !message.extra.pixiv_illust) {
+            message.extra.pixiv_illust = record;
+        }
+    } else {
+        message.extra.pixiv_illust = record;
+    }
+
     if (typeof ctx.saveChat === 'function') {
         ctx.saveChat();
     } else {
-        ctx.saveChatConditional?.();
+        saveChatConditional();
     }
 }
 
-export function pushMessageHistory(messageId, word, illust) {
+export function pushMessageHistory(messageId, word, illust, slotIndex = 0) {
     if (!Number.isFinite(messageId) || !illust?.id) return;
-    let entry = messageHistoryMap.get(messageId);
+    const key = getSlotKey(messageId, slotIndex);
+    let entry = messageHistoryMap.get(key);
     if (!entry) {
         entry = { items: [], index: -1 };
-        messageHistoryMap.set(messageId, entry);
+        messageHistoryMap.set(key, entry);
     }
     const current = entry.items[entry.index];
     if (current && String(current.illust?.id) === String(illust.id) && current.word === word) {
@@ -515,8 +694,9 @@ export function pushMessageHistory(messageId, word, illust) {
     entry.index = entry.items.length - 1;
 }
 
-export function stepMessageHistory(messageId, delta) {
-    const entry = messageHistoryMap.get(messageId);
+export function stepMessageHistory(messageId, delta, slotIndex = 0) {
+    const key = getSlotKey(messageId, slotIndex);
+    const entry = messageHistoryMap.get(key);
     if (!entry || !entry.items.length) return;
     const nextIdx = entry.index + delta;
     if (nextIdx < 0 || nextIdx >= entry.items.length) return;
@@ -524,27 +704,43 @@ export function stepMessageHistory(messageId, delta) {
     entry.index = nextIdx;
     const target = entry.items[nextIdx];
     const ctx = window.SillyTavern?.getContext?.();
+    const prevSaved = getSavedSlotIllust(ctx?.chat?.[messageId], slotIndex);
     const mesEl = getMessageElement(messageId);
-    const card = mesEl ? ensureCardContainer(mesEl, messageId) : null;
+    const card = mesEl ? ensureCardContainer(mesEl, messageId, slotIndex, prevSaved?.insertAfterBlockIndex ?? null) : null;
     if (!card || !target) return;
 
-    messageIllustMap.set(messageId, { word: target.word, illust: target.illust });
-    const prevSaved = ctx?.chat?.[messageId]?.extra?.pixiv_illust;
-    persistIllustToMessage(ctx, messageId, target.word, target.illust, prevSaved?.customWord || '');
+    messageIllustMap.set(key, { word: target.word, illust: target.illust });
+    persistIllustToMessage(ctx, messageId, target.word, target.illust, prevSaved?.customWord || '', slotIndex, {
+        insertAfterBlockIndex: prevSaved?.insertAfterBlockIndex,
+        isScene: prevSaved?.isScene,
+    });
     renderCardIllust(card, target.word, target.illust);
 }
 
-export function getUsedIllustIdsInChat(excludeMessageId = -1) {
+export function getUsedIllustIdsInChat(excludeMessageId = -1, excludeSlotIndex = -1) {
     const used = new Set();
     const ctx = window.SillyTavern?.getContext?.();
     if (Array.isArray(ctx?.chat)) {
         for (let i = 0; i < ctx.chat.length; i++) {
-            if (i === excludeMessageId) continue;
+            const arr = ctx.chat[i]?.extra?.pixiv_illusts;
+            if (i === excludeMessageId) {
+                if (excludeSlotIndex >= 0 && Array.isArray(arr)) {
+                    for (let k = 0; k < arr.length; k++) {
+                        if (k !== excludeSlotIndex && arr[k]?.id) used.add(String(arr[k].id));
+                    }
+                }
+                continue;
+            }
             const id = ctx.chat[i]?.extra?.pixiv_illust?.id;
             if (id) used.add(String(id));
+            if (Array.isArray(arr)) {
+                for (const item of arr) {
+                    if (item?.id) used.add(String(item.id));
+                }
+            }
         }
     }
-    const hist = messageHistoryMap.get(excludeMessageId);
+    const hist = messageHistoryMap.get(excludeSlotIndex > 0 ? getSlotKey(excludeMessageId, excludeSlotIndex) : excludeMessageId);
     if (hist?.items?.length) {
         for (const item of hist.items) {
             if (item?.illust?.id) used.add(String(item.illust.id));
@@ -566,35 +762,51 @@ export function restoreAllMessagesInChat() {
         const msg = ctx.chat[i];
         if (!msg || msg.is_user) continue;
         const saved = msg.extra?.pixiv_illust;
+        const savedList = Array.isArray(msg.extra?.pixiv_illusts) ? msg.extra.pixiv_illusts : null;
         const rawTags = extractLastPicTags(msg.mes);
         const isTaglessAutoMode = s.onlyBookmarks || s.onlyDiscovery || (s.onlyFollowedArtists && s.onlyFollowedArtistsRandom);
-        const shouldHaveCard = Boolean(saved || rawTags || ((s.manualTagMode || isTaglessAutoMode) && i === ctx.chat.length - 1));
-        if (!shouldHaveCard) continue;
+        const skipAsFirst = i === 0 && s.skipFirstFloor;
+        const shouldHaveCard = Boolean(
+            saved
+            || (savedList && savedList.length > 0)
+            || rawTags
+            || ((s.manualTagMode || isTaglessAutoMode) && i === ctx.chat.length - 1 && !skipAsFirst),
+        );
+        if (!shouldHaveCard) {
+            if (s.onlyWorldbook && !skipAsFirst && (maxRecent === 0 || renderedCount < maxRecent)) {
+                loadIllustForMessage(i, false);
+            }
+            continue;
+        }
 
         renderedCount++;
         if (maxRecent > 0 && renderedCount > maxRecent) {
             const mesEl = getMessageElement(i);
             if (!mesEl) continue;
             hideRawPicTagInDom(mesEl);
-            const card = ensureCardContainer(mesEl, i);
-            if (!card) continue;
-            const label = saved
-                ? [saved.title, saved.userName ? `by ${saved.userName}` : ''].filter(Boolean).join(' · ')
-                : (normalizeSearchWord(rawTags) || '历史配图');
-            renderCardDeferredCollapsed(card, `${label}（已折叠，点击加载）`);
+            const slots = savedList && savedList.length ? savedList : [saved];
+            slots.forEach((slotSaved, slotIdx) => {
+                const card = ensureCardContainer(mesEl, i, slotIdx, slotSaved?.insertAfterBlockIndex ?? null);
+                if (!card) return;
+                const label = slotSaved
+                    ? [slotSaved.title, slotSaved.userName ? `by ${slotSaved.userName}` : ''].filter(Boolean).join(' · ')
+                    : (normalizeSearchWord(rawTags) || '历史配图');
+                renderCardDeferredCollapsed(card, `${label}（已折叠，点击加载）`);
+            });
         } else {
             const mesEl = getMessageElement(i);
-            const existingCard = mesEl?.querySelector(`.pixiv-auto-card[data-mesid="${i}"]`);
-            if (existingCard?.dataset?.deferred === '1') {
-                delete existingCard.dataset.deferred;
-                existingCard.classList.remove('is-collapsed');
-            }
+            mesEl?.querySelectorAll(`.pixiv-auto-card[data-mesid="${i}"]`).forEach((existingCard) => {
+                if (existingCard?.dataset?.deferred === '1') {
+                    delete existingCard.dataset.deferred;
+                    existingCard.classList.remove('is-collapsed');
+                }
+            });
             loadIllustForMessage(i, false);
         }
     }
 }
 
-export async function loadIllustForMessage(messageId, forceNext = false, customWord = null) {
+export async function loadIllustForMessage(messageId, forceNext = false, customWord = null, slotIndex = 0, options = {}) {
     const s = getSettings();
     if (!s.enabled) return;
 
@@ -602,57 +814,224 @@ export async function loadIllustForMessage(messageId, forceNext = false, customW
     const message = ctx?.chat?.[messageId];
     if (!message || message.is_user || message.is_system) return;
 
-    const savedIllust = message.extra?.pixiv_illust;
-    const rawTags = extractLastPicTags(message.mes);
-    const isTaglessMode = s.onlyBookmarks || s.onlyDiscovery || (s.onlyFollowedArtists && s.onlyFollowedArtistsRandom);
-    if (!rawTags && !savedIllust && customWord === null && !s.manualTagMode && !isTaglessMode) return;
-
     const mesEl = getMessageElement(messageId);
     if (!mesEl) return;
 
-    hideRawPicTagInDom(mesEl);
-
-    let word = '';
-    let activeCustomWord = '';
-    if (customWord !== null) {
-        word = normalizeSearchWord(customWord);
-        activeCustomWord = word;
-    } else if (savedIllust?.customWord) {
-        word = savedIllust.customWord;
-        activeCustomWord = savedIllust.customWord;
-    } else if (s.manualTagMode) {
-        word = normalizeSearchWord(s.manualTags) || normalizeSearchWord(getCharacterPrefixTags());
-    } else {
-        const charPrefix = getCharacterPrefixTags();
-        const combinedTags = charPrefix ? `${charPrefix},${rawTags}` : rawTags;
-        word = normalizeSearchWord(combinedTags);
-        if (!word && isTaglessMode) {
-            word = s.onlyBookmarks ? '收藏随机' : (s.onlyDiscovery ? '发现页随机' : '关注画师随机');
-        }
-    }
-    if (!word) {
-        if (s.manualTagMode) {
-            const card = ensureCardContainer(mesEl, messageId);
-            if (card) renderCardError(card, '手动 Tag', '手动 Tag 模式已开启，请先在扩展面板填写搜图 Tag');
-        }
+    const isTopLevelLoad = !forceNext && customWord === null && !options.singleSlot;
+    if (isTopLevelLoad && inflightMessageLoads.has(messageId)) {
         return;
     }
-    handlers.syncFollowTabWord?.(word);
+    if (isTopLevelLoad) {
+        inflightMessageLoads.add(messageId);
+    }
 
-    const card = ensureCardContainer(mesEl, messageId);
+    try {
+        // 先清理并展开可能被 HTML5 解析器包裹在 <pic*> 内的正文段落，再提取多段标签锚点
+        hideRawPicTagInDom(mesEl);
+
+        const lastPicTrig = extractLastPicTrigger(message.mes);
+        const rawTags = lastPicTrig?.rawTags || '';
+        const allPicTriggers = (!forceNext && customWord === null && !options.singleSlot && rawTags)
+            ? extractPicTriggersForMessage(message, mesEl, 8)
+            : [];
+
+        // 恢复或渲染多图楼层
+        const savedList = Array.isArray(message.extra?.pixiv_illusts) ? message.extra.pixiv_illusts : null;
+        if (!forceNext && customWord === null && !options.singleSlot && savedList && savedList.length > 0) {
+            for (let k = 0; k < savedList.length; k++) {
+                const item = savedList[k];
+                if (!item || !item.id) continue;
+                const slotKey = getSlotKey(messageId, k);
+                const card = ensureCardContainer(mesEl, messageId, k, item.insertAfterBlockIndex ?? null);
+                if (!card) continue;
+                pushMessageHistory(messageId, item.word || '', item, k);
+                messageIllustMap.set(slotKey, { word: item.word || '', illust: item });
+                renderCardIllust(card, item.word || '', item);
+            }
+            return;
+        }
+
+        const savedIllust = getSavedSlotIllust(message, slotIndex);
+        const isTaglessMode = s.onlyBookmarks || s.onlyDiscovery || (s.onlyFollowedArtists && s.onlyFollowedArtistsRandom);
+
+        // AI 输出标签：只看 AI 输出的标签位置与数量，不限制位置和数量
+        if (
+            isTopLevelLoad
+            && !savedIllust
+            && rawTags
+            && allPicTriggers.length > 0
+        ) {
+            const charPrefix = getCharacterPrefixTags();
+            for (let k = 0; k < allPicTriggers.length; k++) {
+                const trig = allPicTriggers[k];
+                const trigWord = trig.isScene
+                    ? normalizeSearchWord(trig.rawTags)
+                    : normalizeSearchWord(charPrefix ? `${charPrefix},${trig.rawTags}` : trig.rawTags);
+                if (!trigWord) continue;
+                await loadIllustForMessage(messageId, false, null, k, {
+                    singleSlot: true,
+                    overrideWord: trigWord,
+                    isScene: Boolean(trig.isScene && s.scenePurify),
+                    isCg: trig.isCg,
+                    forceMode: trig.isCg && s.cgForceR18 ? 'r18' : '',
+                    insertAfterBlockIndex: trig.blockIndex,
+                });
+            }
+            return;
+        }
+
+        if (
+            messageId === 0
+            && s.skipFirstFloor
+            && !rawTags
+            && !savedIllust
+            && customWord === null
+            && !options.overrideWord
+        ) {
+            return;
+        }
+
+        // 世界书模式：开启「按命中段落原位插入」时按命中段落与单楼最多插图数插入；否则跟随通用插图位置
+        if (
+            isTopLevelLoad
+            && !savedIllust
+            && !rawTags
+            && s.onlyWorldbook
+        ) {
+            const blocks = getMessageTextBlocks(mesEl);
+            const wbMaxTriggers = s.worldbookInlineInsert
+                ? s.maxIllustsPerFloor
+                : (s.insertPosition === 'middle_end' ? 2 : 1);
+            const triggers = await scanParagraphsWithWorldbook(blocks, wbMaxTriggers);
+            if (!triggers.length) return;
+
+            if (s.worldbookSkipDuplicate && triggers.length === 1 && triggers[0].word === runtimeFlags.lastWorldbookTags) {
+                return;
+            }
+            runtimeFlags.lastWorldbookTags = triggers[0].word;
+
+            const charPrefix = getCharacterPrefixTags();
+            const middleIdx = (!s.worldbookInlineInsert && (s.insertPosition === 'middle' || s.insertPosition === 'middle_end'))
+                ? computeAutoMiddleBlockIndex(mesEl)
+                : null;
+            const listToRender = (!s.worldbookInlineInsert && s.insertPosition === 'middle_end')
+                ? (triggers.length >= 2 ? [triggers[0], triggers[1]] : [triggers[0], triggers[0]])
+                : triggers;
+
+            for (let k = 0; k < listToRender.length; k++) {
+                const trig = listToRender[k];
+                const trigWord = trig.isScene
+                    ? trig.word
+                    : normalizeSearchWord(charPrefix ? `${charPrefix},${trig.word}` : trig.word);
+                if (!trigWord) continue;
+                const targetPos = s.worldbookInlineInsert
+                    ? trig.blockIndex
+                    : (s.insertPosition === 'middle_end'
+                        ? (k === 0 ? middleIdx : null)
+                        : (s.insertPosition === 'middle' ? middleIdx : null));
+                await loadIllustForMessage(messageId, false, null, k, {
+                    singleSlot: true,
+                    overrideWord: trigWord,
+                    isScene: Boolean(trig.isScene && s.scenePurify),
+                    isCg: trig.isCg,
+                    forceMode: trig.isCg && s.cgForceR18 ? 'r18' : '',
+                    insertAfterBlockIndex: targetPos,
+                });
+            }
+            return;
+        }
+
+        // 无标签/手动模式的「中段及末尾（2张）」
+        if (
+            isTopLevelLoad
+            && !savedIllust
+            && !rawTags
+            && s.insertPosition === 'middle_end'
+            && (s.manualTagMode || isTaglessMode)
+        ) {
+            const middleIdx = computeAutoMiddleBlockIndex(mesEl);
+            for (let k = 0; k < 2; k++) {
+                await loadIllustForMessage(messageId, false, null, k, {
+                    singleSlot: true,
+                    insertAfterBlockIndex: k === 0 ? middleIdx : null,
+                });
+            }
+            return;
+        }
+
+        if (s.onlyWorldbook && !savedIllust && !rawTags && customWord === null && !options.overrideWord) {
+            return;
+        }
+
+        if (!rawTags && !savedIllust && customWord === null && !options.overrideWord && !s.manualTagMode && !isTaglessMode) return;
+
+        const isScene = typeof options.isScene === 'boolean'
+            ? options.isScene
+            : (typeof savedIllust?.isScene === 'boolean'
+                ? savedIllust.isScene
+                : Boolean(lastPicTrig?.isScene && s.scenePurify));
+        const isCg = typeof options.isCg === 'boolean'
+            ? options.isCg
+            : (typeof savedIllust?.isCg === 'boolean'
+                ? savedIllust.isCg
+                : Boolean(lastPicTrig?.isCg));
+        const forceMode = options.forceMode || savedIllust?.forceMode || (isCg && s.cgForceR18 ? 'r18' : '');
+
+        let word = '';
+        let activeCustomWord = '';
+        if (customWord !== null) {
+            word = normalizeSearchWord(customWord);
+            activeCustomWord = word;
+        } else if (options.overrideWord) {
+            word = options.overrideWord;
+        } else if (savedIllust?.customWord) {
+            word = savedIllust.customWord;
+            activeCustomWord = savedIllust.customWord;
+        } else if (s.manualTagMode) {
+            word = normalizeSearchWord(s.manualTags) || normalizeSearchWord(getCharacterPrefixTags());
+        } else if (savedIllust?.word && (forceNext || !rawTags)) {
+            word = savedIllust.word;
+        } else {
+            const charPrefix = isScene ? '' : getCharacterPrefixTags();
+            const combinedTags = charPrefix ? `${charPrefix},${rawTags}` : rawTags;
+            word = normalizeSearchWord(combinedTags);
+            if (!word && isTaglessMode) {
+                word = s.onlyBookmarks ? '收藏随机' : (s.onlyDiscovery ? '发现页随机' : '关注画师随机');
+            }
+        }
+        if (!word) {
+            if (s.manualTagMode) {
+                const card = ensureCardContainer(mesEl, messageId, slotIndex);
+                if (card) renderCardError(card, '手动 Tag', '手动 Tag 模式已开启，请先在扩展面板填写搜图 Tag');
+            }
+            return;
+        }
+        handlers.syncFollowTabWord?.(word);
+
+        const resolvedInsertIndex = options.insertAfterBlockIndex !== undefined
+            ? options.insertAfterBlockIndex
+            : (savedIllust?.insertAfterBlockIndex !== undefined
+                ? savedIllust.insertAfterBlockIndex
+                : (allPicTriggers.length >= 1
+                    ? allPicTriggers[0].blockIndex
+                    : (s.insertPosition === 'middle' ? computeAutoMiddleBlockIndex(mesEl) : null)));
+
+    const card = ensureCardContainer(mesEl, messageId, slotIndex, resolvedInsertIndex);
     if (!card) return;
 
+    const slotKey = getSlotKey(messageId, slotIndex);
     if (!forceNext && customWord === null && savedIllust && savedIllust.id) {
         const displayWord = savedIllust.word || word;
-        pushMessageHistory(messageId, displayWord, savedIllust);
+        pushMessageHistory(messageId, displayWord, savedIllust, slotIndex);
+        messageIllustMap.set(slotKey, { word: displayWord, illust: savedIllust });
         renderCardIllust(card, displayWord, savedIllust);
         return;
     }
 
-    const existing = messageIllustMap.get(messageId);
+    const existing = messageIllustMap.get(slotKey);
     const prevIllust = savedIllust || existing?.illust || null;
     if (!forceNext && existing && existing.word === word && existing.illust) {
-        pushMessageHistory(messageId, word, existing.illust);
+        pushMessageHistory(messageId, word, existing.illust, slotIndex);
         renderCardIllust(card, word, existing.illust);
         return;
     }
@@ -662,7 +1041,7 @@ export async function loadIllustForMessage(messageId, forceNext = false, customW
     }
 
     try {
-        const pool = await fetchPoolForTags(word);
+        const pool = await fetchPoolForTags(word, { isScene, isCg, forceMode });
         if (!pool.items.length) {
             if (forceNext && prevIllust) {
                 renderCardIllust(card, word, prevIllust);
@@ -673,7 +1052,7 @@ export async function loadIllustForMessage(messageId, forceNext = false, customW
             return;
         }
 
-        const usedIds = getUsedIllustIdsInChat(messageId);
+        const usedIds = getUsedIllustIdsInChat(messageId, slotIndex);
         const startIdx = forceNext ? (pool.index + 1) % pool.items.length : pool.index % pool.items.length;
         const minLikes = Number(s.minLikes || 0);
         const orderedIndices = [];
@@ -727,9 +1106,18 @@ export async function loadIllustForMessage(messageId, forceNext = false, customW
         }
         pool.index = chosenIdx;
 
-        pushMessageHistory(messageId, word, detail);
-        messageIllustMap.set(messageId, { word, illust: detail });
-        persistIllustToMessage(ctx, messageId, word, detail, activeCustomWord);
+        detail.isScene = isScene;
+        if (isCg) detail.isCg = true;
+        if (forceMode) detail.forceMode = forceMode;
+        detail.insertAfterBlockIndex = resolvedInsertIndex;
+        pushMessageHistory(messageId, word, detail, slotIndex);
+        messageIllustMap.set(slotKey, { word, illust: detail });
+        persistIllustToMessage(ctx, messageId, word, detail, activeCustomWord, slotIndex, {
+            insertAfterBlockIndex: resolvedInsertIndex,
+            isScene,
+            isCg,
+            forceMode,
+        });
         renderCardIllust(card, word, detail);
 
         const nextCandidateIdx = orderedIndices.find((idx) => idx !== chosenIdx);
@@ -745,6 +1133,11 @@ export async function loadIllustForMessage(messageId, forceNext = false, customW
             return;
         }
         renderCardError(card, word, `搜图失败：${err?.message || '请检查服务端插件是否启用'}`);
+    }
+    } finally {
+        if (isTopLevelLoad) {
+            inflightMessageLoads.delete(messageId);
+        }
     }
 }
 

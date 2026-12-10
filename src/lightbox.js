@@ -11,6 +11,8 @@ import { fetchIllustDetail, fetchIllustPages, togglePixivBookmark } from './api.
 import {
     escapeHtml,
     getMessageElement,
+    getSavedSlotIllust,
+    getSlotKey,
     isArtistBlocked,
     lightboxState,
     messageHistoryMap,
@@ -58,7 +60,7 @@ export function buildLightbox() {
             <button id="pixiv-lb-close" type="button" class="pixiv-lightbox-close-top" title="关闭">✕</button>
             <div id="pixiv-lightbox-stage" class="pixiv-lightbox-stage">
                 <button id="pixiv-lb-stage-prev" type="button" class="pixiv-lightbox-nav-btn is-prev is-hidden" title="上一张"><i class="fa-solid fa-chevron-left"></i></button>
-                <img id="pixiv-lightbox-img" class="pixiv-lightbox-img" src="" alt="" draggable="false" />
+                <img id="pixiv-lightbox-img" class="pixiv-lightbox-img" src="" alt="" draggable="false" decoding="async" />
                 <button id="pixiv-lb-stage-next" type="button" class="pixiv-lightbox-nav-btn is-next is-hidden" title="下一张"><i class="fa-solid fa-chevron-right"></i></button>
             </div>
             <div id="pixiv-lightbox-tags" class="pixiv-lightbox-tags"></div>
@@ -103,6 +105,7 @@ export function buildLightbox() {
     };
 
     const closeLightbox = () => {
+        syncLightboxPageToFloor({ syncImg: true });
         imgEl?._ugoiraCleanup?.();
         resetZoomAndPan();
         lb?.classList.add('is-hidden');
@@ -334,7 +337,7 @@ export function buildLightbox() {
     });
 }
 
-export function updateLightboxView() {
+export function updateLightboxView({ isInitialOpen = false } = {}) {
     const imgEl = document.getElementById('pixiv-lightbox-img');
     const titleEl = document.getElementById('pixiv-lightbox-title');
     const pageEl = document.getElementById('pixiv-lb-page');
@@ -346,9 +349,13 @@ export function updateLightboxView() {
     if (!illust || !imgEl) return;
 
     const pages = lightboxState.pages;
-    const currentUrl = pages.length
-        ? (pages[lightboxState.pageIndex]?.regular || pages[lightboxState.pageIndex]?.small)
+    const pageObj = pages.length ? pages[lightboxState.pageIndex] : null;
+    const hqUrl = pageObj
+        ? (pageObj.regular || pageObj.small)
         : (illust.urls?.regular || illust.urls?.small || illust.urls?.thumb || illust.thumb);
+    const fastUrl = pageObj
+        ? (pageObj.small || pageObj.regular)
+        : (illust.urls?.small || illust.urls?.thumb || illust.thumb || illust.urls?.regular);
 
     lightboxState.zoom = 1;
     lightboxState.panX = 0;
@@ -358,7 +365,44 @@ export function updateLightboxView() {
     applyLightboxTransform(imgEl);
 
     imgEl._ugoiraCleanup?.();
-    imgEl.src = proxyImg(currentUrl);
+    const renderToken = `${illust.id || ''}:${lightboxState.pageIndex}:${Date.now()}`;
+    imgEl.dataset.renderToken = renderToken;
+    const hqProxy = proxyImg(hqUrl || fastUrl || '');
+    const fastProxy = proxyImg(fastUrl || '');
+    const hqLoader = new Image();
+    hqLoader.decoding = 'async';
+    hqLoader.src = hqProxy;
+    if (hqLoader.complete && hqLoader.naturalWidth > 0) {
+        imgEl.src = hqProxy;
+    } else if (isInitialOpen && fastUrl && hqUrl && fastUrl !== hqUrl) {
+        imgEl.src = fastProxy;
+        hqLoader.onload = () => {
+            const swap = () => {
+                if (imgEl.dataset.renderToken === renderToken) {
+                    imgEl.src = hqProxy;
+                }
+            };
+            if (typeof hqLoader.decode === 'function') {
+                hqLoader.decode().then(swap, swap);
+            } else {
+                swap();
+            }
+        };
+    } else {
+        imgEl.src = hqProxy;
+    }
+    if (pages.length > 1) {
+        const nextOffsets = [1, -1];
+        for (const offset of nextOffsets) {
+            const adj = pages[(lightboxState.pageIndex + offset + pages.length) % pages.length];
+            const adjUrl = adj?.regular || adj?.small;
+            if (adjUrl) {
+                const pre = new Image();
+                pre.decoding = 'async';
+                pre.src = proxyImg(adjUrl);
+            }
+        }
+    }
     delete imgEl.dataset.ugoiraToken;
     if (Number(illust.illustType) === 2 && lightboxState.pageIndex === 0) {
         startUgoiraPlayer(imgEl, illust.id);
@@ -423,14 +467,15 @@ export function updateLightboxView() {
 export async function stepLightboxGroup(delta) {
     if (lightboxState.mesId !== null && Number.isFinite(lightboxState.mesId)) {
         const targetMesId = lightboxState.mesId;
+        const slotIndex = Number(lightboxState.slotIndex || 0);
         if (delta < 0) {
-            handlers.stepMessageHistory?.(targetMesId, -1);
+            handlers.stepMessageHistory?.(targetMesId, -1, slotIndex);
         } else {
-            await handlers.loadIllustForMessage?.(targetMesId, true);
+            await handlers.loadIllustForMessage?.(targetMesId, true, null, slotIndex);
         }
-        const updated = messageIllustMap.get(targetMesId)?.illust;
+        const updated = messageIllustMap.get(getSlotKey(targetMesId, slotIndex))?.illust;
         if (updated && String(updated.id) !== String(lightboxState.illust?.id || '')) {
-            await openLightbox(updated, null, -1, Number(updated.currentPage || 0), null, targetMesId);
+            await openLightbox(updated, null, -1, Number(updated.currentPage || 0), null, targetMesId, slotIndex);
             return true;
         }
         return false;
@@ -446,20 +491,22 @@ export async function stepLightboxIllust(delta) {
     return true;
 }
 
-export function syncLightboxPageToFloor() {
+export function syncLightboxPageToFloor({ syncImg = false } = {}) {
     const mesId = lightboxState.mesId;
+    const slotIndex = Number(lightboxState.slotIndex || 0);
+    const slotKey = getSlotKey(mesId, slotIndex);
     const illust = lightboxState.illust;
     if (mesId === null || !Number.isFinite(mesId) || !illust?.id) return;
 
     const targetPage = Math.max(0, Number(lightboxState.pageIndex) || 0);
     illust.currentPage = targetPage;
 
-    const mapEntry = messageIllustMap.get(mesId);
+    const mapEntry = messageIllustMap.get(slotKey);
     if (mapEntry?.illust && String(mapEntry.illust.id) === String(illust.id)) {
         mapEntry.illust.currentPage = targetPage;
     }
 
-    const histEntry = messageHistoryMap.get(mesId);
+    const histEntry = messageHistoryMap.get(slotKey);
     if (histEntry?.items?.length) {
         const curItem = histEntry.items[histEntry.index];
         if (curItem?.illust && String(curItem.illust.id) === String(illust.id)) {
@@ -468,15 +515,16 @@ export function syncLightboxPageToFloor() {
     }
 
     const ctx = window.SillyTavern?.getContext?.();
-    const msg = ctx?.chat?.[mesId];
-    if (msg?.extra?.pixiv_illust && String(msg.extra.pixiv_illust.id) === String(illust.id)) {
-        msg.extra.pixiv_illust.currentPage = targetPage;
+    const savedObj = getSavedSlotIllust(ctx?.chat?.[mesId], slotIndex);
+    if (savedObj && String(savedObj.id) === String(illust.id)) {
+        savedObj.currentPage = targetPage;
         ctx.saveChatConditional?.() ?? saveChatConditional?.();
     }
 
     const mesEl = getMessageElement(mesId);
-    const card = mesEl?.querySelector(`.pixiv-auto-card[data-mesid="${mesId}"]`);
-    card?._syncPageFromLightbox?.(targetPage, lightboxState.pages);
+    const card = mesEl?.querySelector(`.pixiv-auto-card[data-mesid="${mesId}"][data-slot="${slotIndex}"]`)
+        || mesEl?.querySelector(`.pixiv-auto-card[data-mesid="${mesId}"]`);
+    card?._syncPageFromLightbox?.(targetPage, lightboxState.pages, { skipImgLoad: !syncImg });
 }
 
 export async function stepLightboxPage(delta) {
@@ -491,25 +539,26 @@ export async function stepLightboxPage(delta) {
             if (nextPage >= 0 && nextPage < lightboxState.pages.length) {
                 lightboxState.pageIndex = nextPage;
                 updateLightboxView();
-                syncLightboxPageToFloor();
+                syncLightboxPageToFloor({ syncImg: false });
                 return;
             }
             if (await stepLightboxGroup(delta)) return;
             lightboxState.pageIndex = (nextPage + lightboxState.pages.length) % lightboxState.pages.length;
             updateLightboxView();
-            syncLightboxPageToFloor();
+            syncLightboxPageToFloor({ syncImg: false });
             return;
         }
     }
     await stepLightboxGroup(delta);
 }
 
-export async function openLightbox(illust, list = null, listIndex = -1, initialPageIndex = 0, preloadedPages = null, mesId = null) {
+export async function openLightbox(illust, list = null, listIndex = -1, initialPageIndex = 0, preloadedPages = null, mesId = null, slotIndex = 0) {
     buildLightbox();
     lightboxState.illust = illust;
     lightboxState.pages = Array.isArray(preloadedPages) ? preloadedPages : [];
     lightboxState.pageIndex = Math.max(0, Number(initialPageIndex) || 0);
     lightboxState.mesId = mesId !== null && Number.isFinite(Number(mesId)) ? Number(mesId) : null;
+    lightboxState.slotIndex = Number(slotIndex || 0);
     if (Array.isArray(list)) {
         lightboxState.list = list;
         lightboxState.listIndex = listIndex >= 0 ? listIndex : list.findIndex((it) => String(it?.id) === String(illust?.id));
@@ -518,18 +567,25 @@ export async function openLightbox(illust, list = null, listIndex = -1, initialP
         lightboxState.listIndex = -1;
     }
 
+    updateLightboxView({ isInitialOpen: true });
+    document.getElementById('pixiv-lightbox')?.classList.remove('is-hidden');
+
     if (!illust.urls?.regular && illust.id) {
         const detail = await fetchIllustDetail(illust.id, illust.thumb || '');
-        lightboxState.illust = { ...illust, ...detail };
-    }
-
-    if (lightboxState.pageIndex > 0 && !lightboxState.pages.length && Number(lightboxState.illust?.pageCount || 1) > 1) {
-        lightboxState.pages = await fetchIllustPages(lightboxState.illust.id);
-        if (lightboxState.pageIndex >= lightboxState.pages.length) {
-            lightboxState.pageIndex = 0;
+        if (String(lightboxState.illust?.id) === String(illust.id)) {
+            lightboxState.illust = { ...illust, ...detail };
+            updateLightboxView();
         }
     }
 
-    updateLightboxView();
-    document.getElementById('pixiv-lightbox')?.classList.remove('is-hidden');
+    if (lightboxState.pageIndex > 0 && !lightboxState.pages.length && Number(lightboxState.illust?.pageCount || 1) > 1) {
+        const fetchedPages = await fetchIllustPages(lightboxState.illust.id);
+        if (String(lightboxState.illust?.id) === String(illust.id) && fetchedPages.length) {
+            lightboxState.pages = fetchedPages;
+            if (lightboxState.pageIndex >= lightboxState.pages.length) {
+                lightboxState.pageIndex = 0;
+            }
+            updateLightboxView();
+        }
+    }
 }
