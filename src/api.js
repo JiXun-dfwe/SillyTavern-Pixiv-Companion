@@ -1,6 +1,6 @@
 import { getRequestHeaders, saveSettingsDebounced } from '../../../../../script.js';
 import {
-    API_BASE,
+    getApiBase,
     CG_BOOST_TAGS,
     CG_EXCLUDE_TAGS,
     escapeHtml,
@@ -21,7 +21,7 @@ export async function fetchJsonSafe(url, options = {}) {
         data = JSON.parse(text);
     } catch {
         if (text.trim().startsWith('<')) {
-            throw new Error(`服务端未加载该接口 (HTTP ${resp.status})，请先重启 SillyTavern 服务端`);
+            throw new Error(`服务端未加载该接口 (HTTP ${resp.status})，请先重启 SillyTavern 服务端或检查独立代理地址`);
         }
         throw new Error(`服务端返回异常响应 (HTTP ${resp.status})`);
     }
@@ -134,7 +134,7 @@ export async function filterItemsWithMinLikes(items, options = {}) {
 
     if (needIds.length > 0) {
         try {
-            const resp = await fetch(`${API_BASE}/illusts/stats`, {
+            const resp = await fetch(`${getApiBase()}/illusts/stats`, {
                 method: 'POST',
                 headers: {
                     ...getRequestHeaders(),
@@ -168,7 +168,7 @@ export async function togglePixivBookmark(illust, messageId = null) {
     const action = nextBookmarked ? 'add' : 'remove';
 
     try {
-        const data = await fetchJsonSafe(`${API_BASE}/illust/${encodeURIComponent(illust.id)}/bookmark`, {
+        const data = await fetchJsonSafe(`${getApiBase()}/illust/${encodeURIComponent(illust.id)}/bookmark`, {
             method: 'POST',
             headers: {
                 ...getRequestHeaders(),
@@ -209,7 +209,7 @@ export async function togglePixivBookmark(illust, messageId = null) {
 export async function toggleFollowArtist(userId, action = 'add') {
     if (!userId) return null;
     try {
-        const data = await fetchJsonSafe(`${API_BASE}/user/${encodeURIComponent(userId)}/follow`, {
+        const data = await fetchJsonSafe(`${getApiBase()}/user/${encodeURIComponent(userId)}/follow`, {
             method: 'POST',
             headers: {
                 ...getRequestHeaders(),
@@ -233,7 +233,7 @@ export async function syncCookieToServer() {
     const s = getSettings();
     if (!s.phpsessid) return;
     try {
-        await fetch(`${API_BASE}/config`, {
+        await fetch(`${getApiBase()}/config`, {
             method: 'POST',
             headers: {
                 ...getRequestHeaders(),
@@ -251,7 +251,7 @@ export async function refreshAccountStatus(showToast = false) {
     if (box) box.innerHTML = '<span>正在拉取 Pixiv 账号状态...</span>';
 
     try {
-        const resp = await fetch(`${API_BASE}/account`);
+        const resp = await fetch(`${getApiBase()}/account`);
         const data = await resp.json();
         if (!resp.ok || !data?.ok) {
             throw new Error(data?.error || `HTTP ${resp.status}`);
@@ -290,7 +290,7 @@ export async function refreshAccountStatus(showToast = false) {
 
 export async function checkBackendHealth() {
     try {
-        const resp = await fetch(`${API_BASE}/health`);
+        const resp = await fetch(`${getApiBase()}/health`);
         const data = await resp.json();
         if (resp.ok && data?.ok) {
             const cookieTip = data.hasCookie ? '已持久化 Cookie' : '未配置 Cookie（仅限全年龄）';
@@ -308,7 +308,7 @@ export async function checkBackendHealth() {
 export async function checkUsersHasIllusts(users) {
     if (!Array.isArray(users) || !users.length) return;
     try {
-        const resp = await fetch(`${API_BASE}/following/check-illusts`, {
+        const resp = await fetch(`${getApiBase()}/following/check-illusts`, {
             method: 'POST',
             headers: {
                 ...getRequestHeaders(),
@@ -343,7 +343,7 @@ export async function ensureFollowedUserIdSet(forceRefresh = false) {
         for (let page = 0; page < 5; page++) {
             const offset = page * 100;
             try {
-                const resp = await fetch(`${API_BASE}/following?offset=${offset}&limit=100&rest=${rest}`);
+                const resp = await fetch(`${getApiBase()}/following?offset=${offset}&limit=100&rest=${rest}`);
                 const data = await resp.json();
                 const users = resp.ok && data?.ok && Array.isArray(data.users) ? data.users : [];
                 for (const u of users) {
@@ -388,7 +388,7 @@ export async function fetchPoolForTags(word, options = {}) {
     }
 
     if (s.onlyBookmarks) {
-        const resp = await fetch(`${API_BASE}/bookmarks?tag=&mode=${encodeURIComponent(s.mode)}&p=1`);
+        const resp = await fetch(`${getApiBase()}/bookmarks?tag=&mode=${encodeURIComponent(s.mode)}&p=1`);
         const data = await resp.json();
         if (!resp.ok || !data?.ok) {
             throw new Error(data?.error || `HTTP ${resp.status}`);
@@ -404,7 +404,7 @@ export async function fetchPoolForTags(word, options = {}) {
             const pickedPages = candidatePages.sort(() => Math.random() - 0.5).slice(0, 2);
             const results = await Promise.allSettled(
                 pickedPages.map(async (p) => {
-                    const r = await fetch(`${API_BASE}/bookmarks?tag=&mode=${encodeURIComponent(s.mode)}&p=${p}`);
+                    const r = await fetch(`${getApiBase()}/bookmarks?tag=&mode=${encodeURIComponent(s.mode)}&p=${p}`);
                     const d = await r.json();
                     return r.ok && d?.ok && Array.isArray(d.items) ? d.items : [];
                 }),
@@ -432,7 +432,7 @@ export async function fetchPoolForTags(word, options = {}) {
     }
 
     if (s.onlyDiscovery) {
-        const resp = await fetch(`${API_BASE}/discovery?mode=${encodeURIComponent(s.mode)}&limit=48`);
+        const resp = await fetch(`${getApiBase()}/discovery?mode=${encodeURIComponent(s.mode)}&limit=48`);
         const data = await resp.json();
         if (!resp.ok || !data?.ok) {
             throw new Error(data?.error || `HTTP ${resp.status}`);
@@ -455,7 +455,7 @@ export async function fetchPoolForTags(word, options = {}) {
             const idArr = [...followedIds].sort(() => Math.random() - 0.5).slice(0, 6);
             const results = await Promise.allSettled(
                 idArr.map(async (uid) => {
-                    const aResp = await fetch(`${API_BASE}/artist/${encodeURIComponent(uid)}/illusts?mode=${encodeURIComponent(s.mode)}&p=1`);
+                    const aResp = await fetch(`${getApiBase()}/artist/${encodeURIComponent(uid)}/illusts?mode=${encodeURIComponent(s.mode)}&p=1`);
                     const aData = await aResp.json();
                     return aResp.ok && aData?.ok && Array.isArray(aData.items) ? aData.items : [];
                 }),
@@ -467,7 +467,7 @@ export async function fetchPoolForTags(word, options = {}) {
             }
             if (matched.length === 0) {
                 try {
-                    const latResp = await fetch(`${API_BASE}/following/latest?mode=${encodeURIComponent(s.mode)}&p=1`);
+                    const latResp = await fetch(`${getApiBase()}/following/latest?mode=${encodeURIComponent(s.mode)}&p=1`);
                     const latData = await latResp.json();
                     if (latResp.ok && latData?.ok && Array.isArray(latData.items)) {
                         matched = filterBlockedItems(latData.items).filter(
@@ -501,7 +501,7 @@ export async function fetchPoolForTags(word, options = {}) {
                 quality_tag: s.qualityThreshold || '1000users入り',
                 p: '1',
             });
-            const resp = await fetch(`${API_BASE}/search?${qs.toString()}`);
+            const resp = await fetch(`${getApiBase()}/search?${qs.toString()}`);
             const data = await resp.json();
             if (resp.ok && data?.ok && Array.isArray(data.items)) {
                 matched = filterBlockedItems(data.items).filter(
@@ -514,7 +514,7 @@ export async function fetchPoolForTags(word, options = {}) {
 
         if (matched.length < 6) {
             try {
-                const latResp = await fetch(`${API_BASE}/following/latest?mode=${encodeURIComponent(s.mode)}&p=1`);
+                const latResp = await fetch(`${getApiBase()}/following/latest?mode=${encodeURIComponent(s.mode)}&p=1`);
                 const latData = await latResp.json();
                 if (latResp.ok && latData?.ok && Array.isArray(latData.items)) {
                     const latFiltered = filterBlockedItems(latData.items).filter(
@@ -542,7 +542,7 @@ export async function fetchPoolForTags(word, options = {}) {
             const idArr = [...followedIds].sort(() => Math.random() - 0.5).slice(0, 4);
             for (const uid of idArr) {
                 try {
-                    const aResp = await fetch(`${API_BASE}/artist/${encodeURIComponent(uid)}/illusts?mode=${encodeURIComponent(s.mode)}&p=1`);
+                    const aResp = await fetch(`${getApiBase()}/artist/${encodeURIComponent(uid)}/illusts?mode=${encodeURIComponent(s.mode)}&p=1`);
                     const aData = await aResp.json();
                     if (aResp.ok && aData?.ok && Array.isArray(aData.items)) {
                         matched.push(...filterBlockedItems(aData.items));
@@ -579,7 +579,7 @@ export async function fetchPoolForTags(word, options = {}) {
         quality_tag: s.qualityThreshold || '1000users入り',
         p: '1',
     });
-    const resp = await fetch(`${API_BASE}/search?${qs.toString()}`);
+    const resp = await fetch(`${getApiBase()}/search?${qs.toString()}`);
     const data = await resp.json();
     if (!resp.ok || !data?.ok) {
         throw new Error(data?.error || `HTTP ${resp.status}`);
@@ -594,7 +594,7 @@ export async function fetchPoolForTags(word, options = {}) {
 
 export async function fetchIllustDetail(id, fallbackThumb = '') {
     try {
-        const resp = await fetch(`${API_BASE}/illust/${encodeURIComponent(id)}`);
+        const resp = await fetch(`${getApiBase()}/illust/${encodeURIComponent(id)}`);
         const data = await resp.json();
         if (resp.ok && data?.ok && data.illust) {
             return data.illust;
@@ -613,7 +613,7 @@ export async function fetchIllustDetail(id, fallbackThumb = '') {
 }
 
 export async function fetchIllustPages(id) {
-    const resp = await fetch(`${API_BASE}/illust/${encodeURIComponent(id)}/pages`);
+    const resp = await fetch(`${getApiBase()}/illust/${encodeURIComponent(id)}/pages`);
     const data = await resp.json();
     if (resp.ok && data?.ok && Array.isArray(data.pages)) {
         return data.pages;
@@ -632,7 +632,7 @@ export async function fetchBookmarkTagsFromServer(forceReload = false) {
             return { tags: galleryState.bookmarkTags, source: 'cache' };
         }
     }
-    const resp = await fetch(`${API_BASE}/bookmark/tags`);
+    const resp = await fetch(`${getApiBase()}/bookmark/tags`);
     const data = await resp.json();
     if (!resp.ok || !data?.ok) {
         throw new Error(data?.error || `HTTP ${resp.status}（若刚更新插件请先重启酒馆服务端）`);

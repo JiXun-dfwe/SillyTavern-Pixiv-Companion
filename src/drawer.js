@@ -12,7 +12,7 @@ import {
 import { attachIllustToLastAiMessage } from './card.js';
 import { openLightbox } from './lightbox.js';
 import {
-    API_BASE,
+    getApiBase,
     drawerBackStack,
     drawerDetailState,
     escapeHtml,
@@ -557,7 +557,7 @@ export async function loadFollowingArtists(forceReload = false) {
     select.innerHTML = '<option value="">正在拉取关注画师...</option>';
     try {
         const rest = galleryState.followingRest === 'hide' ? 'hide' : 'show';
-        const resp = await fetch(`${API_BASE}/following?limit=100&rest=${rest}`);
+        const resp = await fetch(`${getApiBase()}/following?limit=100&rest=${rest}`);
         const data = await resp.json();
         if (!resp.ok || !data?.ok) {
             throw new Error(data?.error || `HTTP ${resp.status}`);
@@ -987,7 +987,7 @@ export async function loadGalleryPage(reset = false) {
                 grid.innerHTML = '<div class="pixiv-auto-status" style="grid-column:1/-1;">请输入画师昵称、UID 或主页链接</div>';
                 return;
             }
-            const uResp = await fetch(`${API_BASE}/search/users?nick=${encodeURIComponent(nick)}&p=${galleryState.page}`);
+            const uResp = await fetch(`${getApiBase()}/search/users?nick=${encodeURIComponent(nick)}&p=${galleryState.page}`);
             const uData = await uResp.json();
             if (!uResp.ok || !uData?.ok) {
                 throw new Error(uData?.error || `HTTP ${uResp.status}`);
@@ -1023,20 +1023,20 @@ export async function loadGalleryPage(reset = false) {
                 grid.innerHTML = '<div class="pixiv-auto-status" style="grid-column:1/-1;">请先选择一位画师</div>';
                 return;
             }
-            url = `${API_BASE}/artist/${encodeURIComponent(galleryState.artistId)}/illusts?mode=${encodeURIComponent(df.mode)}&p=${galleryState.page}`;
+            url = `${getApiBase()}/artist/${encodeURIComponent(galleryState.artistId)}/illusts?mode=${encodeURIComponent(df.mode)}&p=${galleryState.page}`;
         } else if (galleryState.tab === 'recommend') {
             if (!galleryState.recommendId) return;
-            url = `${API_BASE}/illust/${encodeURIComponent(galleryState.recommendId)}/recommend?mode=${encodeURIComponent(df.mode)}&limit=24`;
+            url = `${getApiBase()}/illust/${encodeURIComponent(galleryState.recommendId)}/recommend?mode=${encodeURIComponent(df.mode)}&limit=24`;
         } else if (galleryState.tab === 'bookmarks') {
-            url = `${API_BASE}/bookmarks?tag=&mode=${encodeURIComponent(df.mode)}&p=${galleryState.page}`;
+            url = `${getApiBase()}/bookmarks?tag=&mode=${encodeURIComponent(df.mode)}&p=${galleryState.page}`;
         } else if (galleryState.tab === 'discovery') {
-            url = `${API_BASE}/discovery?mode=${encodeURIComponent(df.mode)}&limit=48`;
+            url = `${getApiBase()}/discovery?mode=${encodeURIComponent(df.mode)}&limit=48`;
         } else if (galleryState.tab === 'ranking') {
             const baseRank = galleryState.rankingMode || 'daily';
             const rankMode = df.mode === 'r18' && (baseRank === 'daily' || baseRank === 'weekly')
                 ? `${baseRank}_r18`
                 : baseRank;
-            url = `${API_BASE}/ranking?mode=${encodeURIComponent(rankMode)}&p=${galleryState.page}`;
+            url = `${getApiBase()}/ranking?mode=${encodeURIComponent(rankMode)}&p=${galleryState.page}`;
         } else {
             const rawKw = galleryState.tab === 'chat'
                 ? (galleryState.keyword || runtimeFlags.lastChatWord)
@@ -1050,7 +1050,7 @@ export async function loadGalleryPage(reset = false) {
                 quality_tag: df.qualityThreshold || '1000users入り',
                 p: String(galleryState.page),
             });
-            url = `${API_BASE}/search?${qs.toString()}`;
+            url = `${getApiBase()}/search?${qs.toString()}`;
         }
 
         const resp = await fetch(url);

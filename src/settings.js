@@ -447,7 +447,11 @@ export function buildSettingsUI() {
                 </details>
 
                 <details class="pixiv-settings-section" data-section-key="account" ${isSectionOpen('account') ? 'open' : ''} style="margin-bottom:0;">
-                    <summary class="pixiv-section-title" title="配置 Pixiv 登录 Cookie、检查账号状态与模拟调试">账号 Cookie 与调试</summary>
+                    <summary class="pixiv-section-title" title="配置独立代理地址、Pixiv 登录 Cookie、检查账号状态与模拟调试">账号 Cookie 与调试</summary>
+                    <div class="pixiv-settings-row">
+                        <label for="pixiv-setting-proxy-url" title="留空默认使用 SillyTavern 内置服务端插件；TauriTavern 等不支持 Node 后端插件的客户端可运行独立代理并填入地址">独立代理地址（可选）</label>
+                        <input id="pixiv-setting-proxy-url" type="text" class="text_pole" value="${escapeHtml(s.proxyBaseUrl)}" placeholder="留空使用酒馆内置插件，TauriTavern 可填 http://127.0.0.1:8787" title="填写独立运行的 proxy-pixiv 服务地址；留空走酒馆内置插件" />
+                    </div>
                     <div class="pixiv-settings-row">
                         <label for="pixiv-setting-cookie" title="用于解锁 R-18、收藏夹、关注画师和真实点赞/收藏功能，保存在服务端">Pixiv PHPSESSID</label>
                         <input id="pixiv-setting-cookie" type="password" class="text_pole" value="${escapeHtml(s.phpsessid)}" placeholder="粘贴 PHPSESSID（服务端永久保存）" title="填写 Pixiv 登录 Cookie 中的 PHPSESSID 值" />
@@ -925,6 +929,22 @@ export function buildSettingsUI() {
             }
         }
         await simulateAiMessage('', sampleText);
+    });
+
+    document.getElementById('pixiv-setting-proxy-url')?.addEventListener('change', (e) => {
+        const raw = String(e.target.value || '').trim().replace(/\/+$/, '');
+        if (raw && !/^https?:\/\//i.test(raw)) {
+            if (typeof toastr !== 'undefined') toastr.warning('独立代理地址请以 http:// 或 https:// 开头');
+            e.target.value = getSettings().proxyBaseUrl;
+            return;
+        }
+        e.target.value = raw;
+        getSettings().proxyBaseUrl = raw;
+        poolCache.clear();
+        saveSettingsDebounced();
+        if (typeof toastr !== 'undefined') {
+            toastr.success(raw ? `已切换独立代理地址：${raw}` : '已恢复使用酒馆内置服务端插件');
+        }
     });
 
     document.getElementById('pixiv-debug-health')?.addEventListener('click', async () => {

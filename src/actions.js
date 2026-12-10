@@ -1,7 +1,7 @@
 import { saveBase64AsFile } from '../../../../utils.js';
 import { saveSettingsDebounced } from '../../../../../script.js';
 import {
-    API_BASE,
+    getApiBase,
     getCurrentCharKey,
     getSettings,
     poolCache,
@@ -285,7 +285,7 @@ export async function startUgoiraPlayer(imgEl, illustId, toggleBtn = null) {
     }
 
     try {
-        const resp = await fetch(`${API_BASE}/illust/${encodeURIComponent(illustId)}/ugoira`);
+        const resp = await fetch(`${getApiBase()}/illust/${encodeURIComponent(illustId)}/ugoira`);
         const data = await resp.json();
         if (!resp.ok || !data?.ok || !Array.isArray(data.frames) || !data.frames.length) return;
         if (imgEl.dataset.ugoiraToken !== token || !imgEl.isConnected) return;

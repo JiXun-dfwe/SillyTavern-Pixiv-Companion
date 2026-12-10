@@ -59,6 +59,7 @@ export const defaultSettings = {
     fabY: null,
     drawerX: null, // 悬浮抽屉位置(px)，null 表示默认位置
     drawerY: null,
+    proxyBaseUrl: '',
     phpsessid: '',
     mode: 'safe', // 'safe' | 'all' | 'r18'
     order: 'date_d', // 'date_d' | 'popular_d'
@@ -188,6 +189,8 @@ export function getSettings() {
     if (!Number.isFinite(s.fabY)) s.fabY = null;
     if (!Number.isFinite(s.drawerX)) s.drawerX = null;
     if (!Number.isFinite(s.drawerY)) s.drawerY = null;
+    if (typeof s.proxyBaseUrl !== 'string') s.proxyBaseUrl = '';
+    else s.proxyBaseUrl = s.proxyBaseUrl.trim().replace(/\/+$/, '');
     if (typeof s.phpsessid !== 'string') s.phpsessid = '';
     if (!['safe', 'all', 'r18'].includes(s.mode)) s.mode = 'safe';
     if (!['date_d', 'popular_d'].includes(s.order)) s.order = 'date_d';
@@ -353,9 +356,15 @@ export function escapeHtml(str) {
         .replace(/"/g, '&quot;');
 }
 
+export function getApiBase() {
+    const raw = String(getSettings().proxyBaseUrl || '').trim().replace(/\/+$/, '');
+    if (!raw) return API_BASE;
+    return raw;
+}
+
 export function proxyImg(url) {
     if (!url) return '';
-    return `${API_BASE}/img?url=${encodeURIComponent(url)}`;
+    return `${getApiBase()}/img?url=${encodeURIComponent(url)}`;
 }
 
 export function normalizeSearchWord(rawTags) {

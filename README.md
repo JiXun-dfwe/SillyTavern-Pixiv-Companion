@@ -46,6 +46,15 @@ https://github.com/JiXun-dfwe/SillyTavern-Pixiv-Companion
    git clone https://github.com/JiXun-dfwe/proxy-pixiv.git plugins/pixiv-proxy
    ```
 
+#### 方式三：独立服务端模式（适用于 TauriTavern 等）
+TauriTavern 等不支持 Node 服务端插件的客户端，可在本地单独启动 [`proxy-pixiv`](https://github.com/JiXun-dfwe/proxy-pixiv)：
+```bash
+git clone https://github.com/JiXun-dfwe/proxy-pixiv.git
+cd proxy-pixiv
+node index.mjs
+```
+启动后在扩展面板 **「账号 Cookie 与调试」→「独立代理地址」** 中填入 `http://127.0.0.1:8787` 即可。
+
 ### 3. 启动与基础配置
 1. 重启 SillyTavern 并刷新页面，在扩展面板展开 **「Pixiv 插图」**，点击 **「检测后端」** 确认代理正常。
 2. 如需浏览 R-18、收藏、关注或按热门度排序，请在扩展面板填入 Pixiv Cookie 后保存。
