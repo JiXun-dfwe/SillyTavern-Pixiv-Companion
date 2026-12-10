@@ -62,37 +62,46 @@
 
 ## 安装与部署
 
-本扩展需要同时部署**前端扩展**与**服务端代理插件**：
+本扩展由**前端扩展**与**服务端代理插件（独立仓库 [`proxy-pixiv`](https://github.com/JiXun-dfwe/proxy-pixiv)）**组成。服务端插件现已拆分至独立 Git 仓库，**安装一次后每次重启酒馆即可自动更新**。
 
-### 1. 开启 SillyTavern 服务端插件支持
-打开 SillyTavern 根目录下的 `config.yaml`，确保开启了服务端插件：
-```yaml
-enableServerPlugins: true
-```
-
-### 2. 部署文件
-
-**方式一：通过酒馆界面安装前端（推荐）**
-1. 在 SillyTavern 顶部「扩展」→「安装扩展」中填入本仓库地址：
+### 1. 安装前端扩展（酒馆界面一键安装）
+1. 打开 SillyTavern 顶部 **「扩展」→「安装扩展」**。
+2. 填入本仓库地址并安装：
    ```text
    https://github.com/JiXun-dfwe/SillyTavern-Pixiv-Companion
    ```
-2. 将本仓库中的 `plugins/pixiv-proxy/` 文件夹复制到 SillyTavern 根目录的 `plugins/pixiv-proxy/` 下。
 
-**方式二：手动放置**
-- **前端扩展**：将根目录文件（`manifest.json`、`index.js`、`style.css`、`src/`）放到：
-  ```text
-  public/scripts/extensions/third-party/Pixiv-Companion/
+### 2. 安装服务端插件（支持自动更新）
+
+#### 方式一：懒人一行命令（推荐，自动下载 + 自动改配置）
+在 **SillyTavern 根目录**打开终端，复制对应系统的一行命令执行即可：
+
+- **Windows（PowerShell）**：
+  ```powershell
+  git clone https://github.com/JiXun-dfwe/proxy-pixiv.git plugins/pixiv-proxy; (Get-Content config.yaml) -replace 'enableServerPlugins:\s*false','enableServerPlugins: true' | Set-Content config.yaml -Encoding UTF8
   ```
-- **服务端插件**：将 `plugins/pixiv-proxy/` 放到：
-  ```text
-  plugins/pixiv-proxy/
+- **Linux / macOS / Termux**：
+  ```bash
+  git clone https://github.com/JiXun-dfwe/proxy-pixiv.git plugins/pixiv-proxy && sed -i 's/enableServerPlugins: false/enableServerPlugins: true/' config.yaml
   ```
+
+#### 方式二：手动配置
+1. 打开 SillyTavern 根目录下的 `config.yaml`，确保开启服务端插件（`enableServerPluginsAutoUpdate` 默认为 `true`，可保持开启以支持自动更新）：
+   ```yaml
+   enableServerPlugins: true
+   enableServerPluginsAutoUpdate: true
+   ```
+2. 在 SillyTavern 根目录执行以下命令克隆服务端插件（如不使用 Git，也可下载 [`proxy-pixiv`](https://github.com/JiXun-dfwe/proxy-pixiv) 解压至 `plugins/pixiv-proxy/`，但将无法自动更新）：
+   ```bash
+   git clone https://github.com/JiXun-dfwe/proxy-pixiv.git plugins/pixiv-proxy
+   ```
 
 ### 3. 重启服务并验证
 重启 SillyTavern 服务端后刷新浏览器页面：
 1. 在扩展面板中展开 **「Pixiv 插图」**。
 2. 点击最下方的 **「检测后端」**，提示「后端代理正常」即表示部署成功。
+
+> 💡 **关于自动更新**：通过 `git clone` 安装的 `plugins/pixiv-proxy` 会在每次启动 SillyTavern 时自动检测并拉取 [`proxy-pixiv`](https://github.com/JiXun-dfwe/proxy-pixiv) 的最新代码；前端扩展可在酒馆「管理扩展」面板中直接点击更新。
 
 ---
 
