@@ -32,22 +32,23 @@ export function buildDefaultPromptTemplate(tagCount = 1, placement = 'end') {
     const count = Math.max(1, Math.min(5, Math.floor(Number(tagCount) || 1)));
     const countText = count === 1
         ? '输出 1 个配图标签'
-        : `根据剧情节奏输出 1~${count} 个配图标签（同一段落不重复输出）`;
+        : `根据剧情节奏输出 1~${count} 个配图标签，同一段落不重复输出`;
     const placeText = placement === 'inline'
         ? '在正文中场景切换、动作转折或情绪高潮的段落之间单独成行插入'
         : (placement === 'mixed'
-            ? '在正文关键段落之间（单独成行）或回复末尾插入'
+            ? '在正文关键段落之间或回复末尾插入'
             : '在每次回复的最后单独成行输出');
 
-    return `[配图规则]
-${placeText}，${countText}，按画面类型选用以下标签之一：
-- 常规人物与场景：<pic tags="标签1,标签2,标签3,标签4" />
+    return `<插图规则>
+${placeText}，${countText}。按画面类型选用以下标签之一：
+- 常规人物与场景：<pic tags="标签1,标签2,…" />
 - 纯风景/背景空镜（不含人物）：<pic-bg tags="场景1,场景2,时间/天气" />
 - 重要亲密/R-18/NSFW 剧情 CG：<pic-cg tags="R-18,NSFW动作/体位/亲密接触,神情/体态,场景" />
 要求：
-1. 优先使用 Pixiv 常见日文标签（如 女の子, 白髪, 赤目, 笑顔, カフェ, 夜景），每组输出 3~6 个词，用英文逗号分隔。
+1. 优先使用 Pixiv 常见日文标签（如 女の子, 白髪, 赤目, 笑顔, カフェ, 夜景），每组输出 1~3 个词，用英文逗号分隔。
 2. 涉及成人/NSFW/亲密剧情时优先选用 <pic-cg>，并侧重使用 Pixiv 常见 R-18 日文标签（如 R-18, 裸, 乳首, 胸, 汗, 事後, 正常位, 後背位, 騎乗位, パイズリ, フェラ, 絶頂 等，按剧情实际尺度选用）。
-3. 标签需紧贴当前段落画面；若在正文中间插入，需独立成行，不要打断句子。`;
+3. 标签需紧贴当前段落画面；若在正文中间插入，需独立成行，不要打断句子。
+</插图规则>`;
 }
 
 export const DEFAULT_PROMPT_TEMPLATE = buildDefaultPromptTemplate(1, 'end');
@@ -296,7 +297,11 @@ export function getSettings() {
     if (!['end', 'inline', 'mixed'].includes(s.promptTagPlacement)) {
         s.promptTagPlacement = 'end';
     }
-    if (typeof s.promptTemplate !== 'string' || !s.promptTemplate.trim()) {
+    if (
+        typeof s.promptTemplate !== 'string'
+        || !s.promptTemplate.trim()
+        || (s.promptTemplate.startsWith('[配图规则]') && s.promptTemplate.includes('每组输出 3~6 个词'))
+    ) {
         s.promptTemplate = buildDefaultPromptTemplate(s.promptTagCount, s.promptTagPlacement);
     }
     if (typeof s.blockedTags !== 'string') s.blockedTags = defaultSettings.blockedTags;
