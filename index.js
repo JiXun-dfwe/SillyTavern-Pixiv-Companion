@@ -2,6 +2,7 @@ import { eventSource, event_types } from '../../../../script.js';
 import { registerActionHandlers } from './src/actions.js';
 import { refreshAccountStatus, syncCookieToServer } from './src/api.js';
 import {
+    clearMessageSlotCache,
     loadIllustForMessage,
     registerCardHandlers,
     restoreAllMessagesInChat,
@@ -68,6 +69,19 @@ jQuery(async () => {
     eventSource.on(event_types.MESSAGE_UPDATED, (messageId) => {
         loadIllustForMessage(messageId, false);
     });
+
+    if (event_types.MESSAGE_SWIPED) {
+        eventSource.on(event_types.MESSAGE_SWIPED, (messageId) => {
+            clearMessageSlotCache(messageId);
+            const ctx = window.SillyTavern?.getContext?.();
+            const msg = ctx?.chat?.[messageId];
+            const mesEl = document.querySelector(`#chat .mes[mesid="${messageId}"]`);
+            const domText = mesEl?.querySelector('.mes_text')?.textContent?.trim() || '';
+            if (!msg || msg.is_user || msg.is_system) return;
+            if (domText === '...' && !msg.extra?.pixiv_illust && !msg.extra?.pixiv_illusts?.length) return;
+            loadIllustForMessage(messageId, false);
+        });
+    }
 
     if (event_types.CHAT_COMPLETION_PROMPT_READY) {
         eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, (generateData) => {

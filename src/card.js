@@ -717,6 +717,19 @@ export function stepMessageHistory(messageId, delta, slotIndex = 0) {
     renderCardIllust(card, target.word, target.illust);
 }
 
+export function clearMessageSlotCache(messageId) {
+    const prefix = `${messageId}:`;
+    for (const map of [messageIllustMap, messageHistoryMap]) {
+        map.delete(messageId);
+        map.delete(String(messageId));
+        for (const k of map.keys()) {
+            if (String(k).startsWith(prefix)) {
+                map.delete(k);
+            }
+        }
+    }
+}
+
 export function getUsedIllustIdsInChat(excludeMessageId = -1, excludeSlotIndex = -1) {
     const used = new Set();
     const ctx = window.SillyTavern?.getContext?.();
