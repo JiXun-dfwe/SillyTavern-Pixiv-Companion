@@ -85,16 +85,26 @@
   git clone https://github.com/JiXun-dfwe/proxy-pixiv.git plugins/pixiv-proxy && sed -i 's/enableServerPlugins: false/enableServerPlugins: true/' config.yaml
   ```
 
-#### 方式二：手动配置
-1. 打开 SillyTavern 根目录下的 `config.yaml`，确保开启服务端插件（`enableServerPluginsAutoUpdate` 默认为 `true`，可保持开启以支持自动更新）：
-   ```yaml
-   enableServerPlugins: true
-   enableServerPluginsAutoUpdate: true
-   ```
-2. 在 SillyTavern 根目录执行以下命令克隆服务端插件（如不使用 Git，也可下载 [`proxy-pixiv`](https://github.com/JiXun-dfwe/proxy-pixiv) 解压至 `plugins/pixiv-proxy/`，但将无法自动更新）：
-   ```bash
-   git clone https://github.com/JiXun-dfwe/proxy-pixiv.git plugins/pixiv-proxy
-   ```
+#### 方式二：手动配置（含全自动命令版）
+1. **命令版（推荐，在 SillyTavern 根目录执行，自动克隆/更新插件并强制开启 `enableServerPlugins` 与 `enableServerPluginsAutoUpdate`）**：
+   - **Windows（PowerShell）**：
+     ```powershell
+     if (!(Test-Path plugins\pixiv-proxy)) { git clone https://github.com/JiXun-dfwe/proxy-pixiv.git plugins/pixiv-proxy } else { git -C plugins/pixiv-proxy pull }; if (Test-Path config.yaml) { $c = Get-Content config.yaml -Raw; foreach ($k in 'enableServerPlugins','enableServerPluginsAutoUpdate') { if ($c -match "(?m)^[ \t]*#?[ \t]*$k\s*:") { $c = $c -replace "(?m)^[ \t]*#?[ \t]*$k\s*:.*", "${k}: true" } else { $c = $c.TrimEnd() + "`r`n${k}: true`r`n" } }; Set-Content config.yaml $c -NoNewline -Encoding UTF8 }
+     ```
+   - **Linux / macOS / Termux（Bash / Zsh）**：
+     ```bash
+     ( [ -d plugins/pixiv-proxy ] && git -C plugins/pixiv-proxy pull || git clone https://github.com/JiXun-dfwe/proxy-pixiv.git plugins/pixiv-proxy ) && [ -f config.yaml ] && node -e 'const fs=require("fs");let c=fs.readFileSync("config.yaml","utf8");for(const k of ["enableServerPlugins","enableServerPluginsAutoUpdate"]){const r=new RegExp(`^[ \\t]*#?[ \\t]*${k}\\s*:.*`,"m");c=r.test(c)?c.replace(r,`${k}: true`):c.trimEnd()+`\n${k}: true\n`;}fs.writeFileSync("config.yaml",c);'
+     ```
+2. **纯手动步骤**：
+   - 打开 SillyTavern 根目录下的 `config.yaml`，确保开启服务端插件（`enableServerPluginsAutoUpdate` 默认为 `true`，可保持开启以支持自动更新）：
+     ```yaml
+     enableServerPlugins: true
+     enableServerPluginsAutoUpdate: true
+     ```
+   - 在 SillyTavern 根目录执行以下命令克隆服务端插件（如不使用 Git，也可下载 [`proxy-pixiv`](https://github.com/JiXun-dfwe/proxy-pixiv) 解压至 `plugins/pixiv-proxy/`，但将无法自动更新）：
+     ```bash
+     git clone https://github.com/JiXun-dfwe/proxy-pixiv.git plugins/pixiv-proxy
+     ```
 
 ### 3. 重启服务并验证
 重启 SillyTavern 服务端后刷新浏览器页面：
