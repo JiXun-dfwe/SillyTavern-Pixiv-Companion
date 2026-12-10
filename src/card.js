@@ -1106,6 +1106,27 @@ export async function loadIllustForMessage(messageId, forceNext = false, customW
         }
         pool.index = chosenIdx;
 
+        const totalPages = Number(detail?.pageCount || 1);
+        if (s.randomMultiPage && totalPages > 1 && Number(detail?.illustType || 0) !== 2) {
+            let randomPage = Math.floor(Math.random() * totalPages);
+            if (prevIllust && String(prevIllust.id) === String(detail.id) && randomPage === Number(prevIllust.currentPage || 0)) {
+                randomPage = (randomPage + 1 + Math.floor(Math.random() * (totalPages - 1))) % totalPages;
+            }
+            detail.currentPage = randomPage;
+            if (randomPage > 0) {
+                const pages = await fetchIllustPages(detail.id).catch(() => null);
+                const pageObj = Array.isArray(pages) ? pages[randomPage] : null;
+                if (pageObj) {
+                    detail.urls = {
+                        ...detail.urls,
+                        small: pageObj.small || pageObj.regular || detail.urls?.small,
+                        regular: pageObj.regular || pageObj.small || detail.urls?.regular,
+                        original: pageObj.original || pageObj.regular || detail.urls?.original,
+                    };
+                }
+            }
+        }
+
         detail.isScene = isScene;
         if (isCg) detail.isCg = true;
         if (forceMode) detail.forceMode = forceMode;

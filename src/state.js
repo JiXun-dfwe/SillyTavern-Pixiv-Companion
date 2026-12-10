@@ -98,6 +98,7 @@ export const defaultSettings = {
     scenePurify: true,
     searchMode: 's_tag', // 's_tag' | 's_tag_full'
     blurMask: false,
+    randomMultiPage: true,
     defaultExpandCard: true,
     defaultExpandActions: false,
     autoInjectPrompt: false,
@@ -268,6 +269,7 @@ export function getSettings() {
     if (typeof s.scenePurify !== 'boolean') s.scenePurify = true;
     if (!['s_tag', 's_tag_full'].includes(s.searchMode)) s.searchMode = 's_tag';
     if (typeof s.blurMask !== 'boolean') s.blurMask = false;
+    if (typeof s.randomMultiPage !== 'boolean') s.randomMultiPage = true;
     if (typeof s.defaultExpandCard !== 'boolean') s.defaultExpandCard = true;
     if (typeof s.defaultExpandActions !== 'boolean') s.defaultExpandActions = false;
     if (typeof s.autoInjectPrompt !== 'boolean') s.autoInjectPrompt = false;

@@ -193,6 +193,10 @@ export function buildSettingsUI() {
                             <input id="pixiv-setting-default-expand-actions" type="checkbox" ${s.defaultExpandActions ? 'checked' : ''} />
                             <span>默认展开操作</span>
                         </label>
+                        <label class="checkbox_label" title="开启后，遇到多页作品（如 2P 以上图集）时随机抽取其中一页展示，避免总是只显示第 1 页">
+                            <input id="pixiv-setting-random-multipage" type="checkbox" ${s.randomMultiPage ? 'checked' : ''} />
+                            <span>多图随机选页</span>
+                        </label>
                     </div>
                     <div class="pixiv-settings-grid2" style="margin-bottom:0;">
                         <div class="pixiv-settings-row" style="margin-bottom:0;">
@@ -508,6 +512,11 @@ export function buildSettingsUI() {
         getSettings().enabled = e.target.checked;
         saveSettingsDebounced();
         syncExtensionPrompt();
+    });
+
+    document.getElementById('pixiv-setting-random-multipage')?.addEventListener('change', (e) => {
+        getSettings().randomMultiPage = e.target.checked;
+        saveSettingsDebounced();
     });
 
     document.getElementById('pixiv-setting-fab')?.addEventListener('change', (e) => {
