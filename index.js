@@ -83,6 +83,18 @@ jQuery(async () => {
         });
     }
 
+    if (event_types.APP_READY) {
+        eventSource.on(event_types.APP_READY, () => {
+            syncExtensionPrompt();
+        });
+    }
+
+    if (event_types.GENERATION_STARTED) {
+        eventSource.on(event_types.GENERATION_STARTED, () => {
+            syncExtensionPrompt();
+        });
+    }
+
     if (event_types.CHAT_COMPLETION_PROMPT_READY) {
         eventSource.on(event_types.CHAT_COMPLETION_PROMPT_READY, (generateData) => {
             stripWorldbookPixivTagsFromPrompt(generateData);
@@ -90,6 +102,7 @@ jQuery(async () => {
     }
 
     eventSource.on(event_types.CHAT_CHANGED, () => {
+        syncExtensionPrompt();
         messageIllustMap.clear();
         messageHistoryMap.clear();
         runtimeFlags.lastWorldbookTags = '';
