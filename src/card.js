@@ -442,32 +442,77 @@ function bindCardActions(card, illust) {
 
     const editorEl = card.querySelector('.pixiv-card-tag-editor');
     const editorInput = editorEl?.querySelector('input');
+    const preserveChatScrollOnKeyboardClose = (anchorScrollTop) => {
+        const chatEl = document.getElementById('chat');
+        if (!chatEl || !Number.isFinite(anchorScrollTop)) return;
+        const restoreIfJumped = () => {
+            if (Math.abs(chatEl.scrollTop - anchorScrollTop) > 100) {
+                chatEl.scrollTop = anchorScrollTop;
+            }
+        };
+        requestAnimationFrame(restoreIfJumped);
+        const vv = window.visualViewport;
+        if (vv) {
+            const onResize = () => restoreIfJumped();
+            vv.addEventListener('resize', onResize, { passive: true });
+            setTimeout(() => {
+                vv.removeEventListener('resize', onResize);
+                restoreIfJumped();
+            }, 400);
+        } else {
+            setTimeout(restoreIfJumped, 250);
+        }
+    };
+
     card.querySelector('[data-action="edit-tags"]')?.addEventListener('click', () => {
         if (!editorEl) return;
-        editorEl.classList.toggle('is-hidden');
-        if (!editorEl.classList.contains('is-hidden')) {
-            editorInput?.focus();
-            editorInput?.select();
+        const wasHidden = editorEl.classList.contains('is-hidden');
+        if (!wasHidden) {
+            const chatEl = document.getElementById('chat');
+            const savedTop = chatEl ? chatEl.scrollTop : null;
+            editorInput?.blur();
+            editorEl.classList.add('is-hidden');
+            preserveChatScrollOnKeyboardClose(savedTop);
+            return;
         }
+        editorEl.classList.remove('is-hidden');
     });
 
     const submitCustomTags = () => {
         const val = editorInput?.value.trim() || '';
         if (!val) return;
+        const chatEl = document.getElementById('chat');
+        const savedTop = chatEl ? chatEl.scrollTop : null;
+        editorInput?.blur();
         editorEl?.classList.add('is-hidden');
+        preserveChatScrollOnKeyboardClose(savedTop);
         loadIllustForMessage(mesId, true, val, slotIndex);
     };
 
     card.querySelector('[data-action="apply-tags"]')?.addEventListener('click', submitCustomTags);
     card.querySelector('[data-action="cancel-tags"]')?.addEventListener('click', () => {
+        const chatEl = document.getElementById('chat');
+        const savedTop = chatEl ? chatEl.scrollTop : null;
+        editorInput?.blur();
         editorEl?.classList.add('is-hidden');
+        preserveChatScrollOnKeyboardClose(savedTop);
+    });
+    editorInput?.addEventListener('blur', () => {
+        const chatEl = document.getElementById('chat');
+        if (chatEl) {
+            preserveChatScrollOnKeyboardClose(chatEl.scrollTop);
+        }
     });
     editorInput?.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') {
             e.preventDefault();
             submitCustomTags();
         } else if (e.key === 'Escape') {
+            const chatEl = document.getElementById('chat');
+            const savedTop = chatEl ? chatEl.scrollTop : null;
+            editorInput?.blur();
             editorEl?.classList.add('is-hidden');
+            preserveChatScrollOnKeyboardClose(savedTop);
         }
     });
 
