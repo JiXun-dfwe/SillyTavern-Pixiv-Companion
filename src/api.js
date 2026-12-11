@@ -241,12 +241,11 @@ function buildJsonPostHeaders() {
 
 export async function syncCookieToServer(showError = false) {
     const s = getSettings();
-    if (!s.phpsessid) return false;
     try {
         const resp = await fetch(`${getApiBase()}/config`, {
             method: 'POST',
             headers: buildJsonPostHeaders(),
-            body: JSON.stringify({ phpsessid: s.phpsessid }),
+            body: JSON.stringify({ phpsessid: s.phpsessid || '' }),
         });
         const data = await resp.json().catch(() => null);
         if (!resp.ok || !data?.ok) {
