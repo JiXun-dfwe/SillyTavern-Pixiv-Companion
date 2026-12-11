@@ -773,8 +773,10 @@ export function buildSettingsUI() {
         getSettings().phpsessid = document.getElementById('pixiv-setting-cookie')?.value.trim() || '';
         poolCache.clear();
         saveSettingsDebounced();
-        await syncCookieToServer();
-        await refreshAccountStatus(true);
+        const synced = await syncCookieToServer(true);
+        if (synced || !getSettings().phpsessid) {
+            await refreshAccountStatus(true);
+        }
     });
 
     document.getElementById('pixiv-setting-pull-account')?.addEventListener('click', async () => {
@@ -940,7 +942,7 @@ export function buildSettingsUI() {
         await simulateAiMessage('', sampleText);
     });
 
-    document.getElementById('pixiv-setting-proxy-url')?.addEventListener('change', (e) => {
+    document.getElementById('pixiv-setting-proxy-url')?.addEventListener('change', async (e) => {
         const raw = String(e.target.value || '').trim().replace(/\/+$/, '');
         if (raw && !/^https?:\/\//i.test(raw)) {
             if (typeof toastr !== 'undefined') toastr.warning('独立代理地址请以 http:// 或 https:// 开头');
@@ -953,6 +955,14 @@ export function buildSettingsUI() {
         saveSettingsDebounced();
         if (typeof toastr !== 'undefined') {
             toastr.success(raw ? `已切换独立代理地址：${raw}` : '已恢复使用酒馆内置服务端插件');
+        }
+        if (getSettings().phpsessid) {
+            const synced = await syncCookieToServer(true);
+            if (synced) {
+                await refreshAccountStatus(false);
+            }
+        } else {
+            await refreshAccountStatus(false);
         }
     });
 

@@ -229,20 +229,36 @@ export async function toggleFollowArtist(userId, action = 'add') {
     }
 }
 
-export async function syncCookieToServer() {
+function buildJsonPostHeaders() {
+    if (String(getSettings().proxyBaseUrl || '').trim()) {
+        return { 'Content-Type': 'application/json' };
+    }
+    return {
+        ...getRequestHeaders(),
+        'Content-Type': 'application/json',
+    };
+}
+
+export async function syncCookieToServer(showError = false) {
     const s = getSettings();
-    if (!s.phpsessid) return;
+    if (!s.phpsessid) return false;
     try {
-        await fetch(`${getApiBase()}/config`, {
+        const resp = await fetch(`${getApiBase()}/config`, {
             method: 'POST',
-            headers: {
-                ...getRequestHeaders(),
-                'Content-Type': 'application/json',
-            },
+            headers: buildJsonPostHeaders(),
             body: JSON.stringify({ phpsessid: s.phpsessid }),
         });
+        const data = await resp.json().catch(() => null);
+        if (!resp.ok || !data?.ok) {
+            throw new Error(data?.error || `HTTP ${resp.status}`);
+        }
+        return true;
     } catch (err) {
         console.warn('[Pixiv-Companion] Failed to sync cookie:', err);
+        if (showError && typeof toastr !== 'undefined') {
+            toastr.error(`同步 Cookie 到代理失败：${err?.message || '请检查代理地址或跨域配置'}`);
+        }
+        return false;
     }
 }
 
@@ -251,8 +267,13 @@ export async function refreshAccountStatus(showToast = false) {
     if (box) box.innerHTML = '<span>正在拉取 Pixiv 账号状态...</span>';
 
     try {
-        const resp = await fetch(`${getApiBase()}/account`);
-        const data = await resp.json();
+        let resp;
+        try {
+            resp = await fetch(`${getApiBase()}/account`);
+        } catch (netErr) {
+            throw new Error(`无法连接本地代理服务（${netErr?.message || '请确认已启动独立代理或酒馆服务端插件'}）`);
+        }
+        const data = await resp.json().catch(() => null);
         if (!resp.ok || !data?.ok) {
             throw new Error(data?.error || `HTTP ${resp.status}`);
         }
@@ -282,8 +303,12 @@ export async function refreshAccountStatus(showToast = false) {
             toastr.success(`已拉取账号：${u.name}`);
         }
     } catch (err) {
+        const msg = err?.message || '后端未连接';
         if (box) {
-            box.innerHTML = `<span>状态拉取失败：${escapeHtml(err?.message || '后端未连接')}</span>`;
+            box.innerHTML = `<span>状态拉取失败：${escapeHtml(msg)}</span>`;
+        }
+        if (showToast && typeof toastr !== 'undefined') {
+            toastr.error(msg);
         }
     }
 }
